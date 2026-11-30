@@ -31,7 +31,7 @@ export default defineConfig({
       IMAGES: bindings.images(),
       PI_MARKET_DB: bindings.d1({
         name: "pi-market-community",
-        id: "2dbaca6e-c5fe-4b51-b369-4fb7a950ac3b",
+        id: "2dbac8e6-c5fe-4b51-b369-4fb7a950ac3b",
       }),
     },
   }),
