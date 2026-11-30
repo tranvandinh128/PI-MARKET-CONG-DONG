@@ -1,4 +1,3 @@
-
 import { bindings, defineConfig, defineWorker } from "cf/config";
 import { createWorkersResponseStoreServiceBindingConfig } from "@vinext/cloudflare/cache/config";
 
@@ -16,7 +15,7 @@ export const responseStoreServiceBinding = responseStore.serviceBindingWorker;
 export default defineConfig({
   worker: defineWorker({
     ...responseStore.applicationWorker,
-    name: "pi-market-poc",
+    name: "yeupi",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-28",
     compatibilityFlags: ["nodejs_compat"],
