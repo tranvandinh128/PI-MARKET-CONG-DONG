@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -22,6 +23,7 @@ type ApiResponse = {
 
 export default function AuthModal({ onClose }: AuthModalProps) {
     const [mode, setMode] = useState<AuthMode>("login");
+    const [displayName, setDisplayName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [code, setCode] = useState("");
@@ -76,7 +78,20 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     async function handleRegister(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
+        const cleanName = displayName.trim();
+
+        if (cleanName.length < 2 || cleanName.length > 100) {
+            setError("Tên hiển thị phải từ 2 đến 100 ký tự.");
+            return;
+        }
+
+        if (password.length < 12 || password.length > 128) {
+            setError("Mật khẩu phải từ 12 đến 128 ký tự.");
+            return;
+        }
+
         const result = await submitRequest("/api/auth/register", {
+            displayName: cleanName,
             email,
             password,
         });
@@ -239,28 +254,48 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                         </h2>
 
                         <p className="mt-2 text-sm text-[#625D70]">
-                            Đăng ký tài khoản Pi Market bằng email.
+                            Tạo tài khoản Pi Market Cộng Đồng bằng thông tin của bạn.
                         </p>
 
                         <form onSubmit={handleRegister} className="mt-6 space-y-4">
+                            <input
+                                type="text"
+                                placeholder="Tên hiển thị (2–100 ký tự)"
+                                className={inputClass}
+                                value={displayName}
+                                onChange={(e) => setDisplayName(e.target.value)}
+                                minLength={2}
+                                maxLength={100}
+                                autoComplete="name"
+                                required
+                            />
+
                             <input
                                 type="email"
                                 placeholder="Địa chỉ email"
                                 className={inputClass}
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
+                                autoComplete="email"
                                 required
                             />
 
                             <input
                                 type="password"
-                                placeholder="Mật khẩu (tối thiểu 8 ký tự)"
+                                placeholder="Mật khẩu (12–128 ký tự)"
                                 className={inputClass}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                minLength={8}
+                                minLength={12}
+                                maxLength={128}
+                                autoComplete="new-password"
                                 required
                             />
+
+                            <p className="text-xs leading-5 text-[#777184]">
+                                Hãy sử dụng mật khẩu dài, khó đoán và không dùng
+                                lại mật khẩu của tài khoản khác.
+                            </p>
 
                             <button
                                 type="submit"
@@ -308,7 +343,9 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 placeholder="Nhập mã OTP 6 số"
                                 className={inputClass}
                                 value={code}
-                                onChange={(e) => setCode(e.target.value)}
+                                onChange={(e) =>
+                                    setCode(e.target.value.replace(/\D/g, ""))
+                                }
                                 maxLength={6}
                                 required
                             />
@@ -406,7 +443,9 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 placeholder="Nhập mã OTP 6 số"
                                 className={inputClass}
                                 value={code}
-                                onChange={(e) => setCode(e.target.value)}
+                                onChange={(e) =>
+                                    setCode(e.target.value.replace(/\D/g, ""))
+                                }
                                 maxLength={6}
                                 required
                             />
