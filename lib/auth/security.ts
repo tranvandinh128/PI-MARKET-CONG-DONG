@@ -1,6 +1,6 @@
 
 const PBKDF2_ITERATIONS = 600_000;
-const SESSION_COOKIE_NAME = "pi_market_session";
+const SESSION_COOKIE_NAME = "yeupi_session";
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 
 function bytesToHex(bytes: Uint8Array): string {

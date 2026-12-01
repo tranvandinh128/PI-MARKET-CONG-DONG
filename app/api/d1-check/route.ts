@@ -3,13 +3,13 @@ import { env } from "cloudflare:workers";
 
 export async function GET() {
     try {
-        const result = await env.PI_MARKET_DB
+        const result = await env.YEUPI_DB
             .prepare("SELECT 1 AS connection_test")
             .first();
 
         return Response.json({
             success: true,
-            database: "pi-market-community",
+            database: "yeupi-db",
             connection: "connected",
             test: result,
         });
@@ -17,10 +17,11 @@ export async function GET() {
         return Response.json(
             {
                 success: false,
+                database: "yeupi-db",
                 connection: "failed",
                 error: error instanceof Error ? error.message : String(error),
             },
-            { status: 500 }
+            { status: 500 },
         );
     }
 }

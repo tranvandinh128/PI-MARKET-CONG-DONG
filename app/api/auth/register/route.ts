@@ -167,7 +167,7 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        const db = env.PI_MARKET_DB;
+        const db = env.YEUPI_DB;
 
         const existingAccount = await db
             .prepare(

@@ -33,7 +33,7 @@ export async function POST(request: Request): Promise<Response> {
         }
 
         const sessionTokenHash = await hashToken(sessionToken);
-        const db = env.PI_MARKET_DB;
+        const db = env.YEUPI_DB;
 
         const session = await db
             .prepare(

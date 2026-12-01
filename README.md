@@ -135,7 +135,7 @@ Có bằng chứng code, typecheck/lint/build, test chức năng/quyền, migrat
 
 ## 15. Tài liệu chuẩn
 
-Tài liệu chi tiết: **PI_MARKET_CONG_DONG_KIEN_TRUC_TONG_THE_VA_KE_HOACH_TRIEN_KHAI_v1.2.md** – kiến trúc, dữ liệu, bảo mật, AI Hub, Customer Support, Email/alert, roadmap và tiêu chí nghiệm thu.
+Tài liệu chi tiết: **YEUPI_ARCHITECTURE_v1.2.md** – kiến trúc, dữ liệu, bảo mật, AI Hub, Customer Support, Email/alert, roadmap và tiêu chí nghiệm thu.
 
 ---
 

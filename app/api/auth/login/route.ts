@@ -117,7 +117,7 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        const db = env.PI_MARKET_DB;
+        const db = env.YEUPI_DB;
 
         const ipAddress = request.headers.get("CF-Connecting-IP");
         const userAgent = request.headers.get("User-Agent");

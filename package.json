@@ -1,5 +1,5 @@
 {
-  "name": "pi-market-poc",
+  "name": "yeupi",
   "version": "0.1.0",
   "private": true,
   "packageManager": "npm",
@@ -31,7 +31,7 @@
     "build": "vite build",
     "start": "vite preview",
     "deploy": "vinext-cloudflare deploy",
-    "deploy:response-store": "cf deploy --prebuilt --mode production --worker pi-market-poc-response-store"
+    "deploy:response-store": "cf deploy --prebuilt --mode production --worker yeupi-cache"
   },
   "allowScripts": {
     "workerd@1.20261123.1": true,

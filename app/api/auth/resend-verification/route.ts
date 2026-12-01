@@ -133,7 +133,7 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        const db = env.PI_MARKET_DB;
+        const db = env.YEUPI_DB;
 
         const account = await db
             .prepare(
@@ -298,7 +298,7 @@ export async function POST(request: Request): Promise<Response> {
         // để tránh mã chưa gửi trở thành mã xác minh mới nhất.
         if (verificationId && userId) {
             try {
-                await env.PI_MARKET_DB
+                await env.YEUPI_DB
                     .prepare(
                         `UPDATE verification_codes
                          SET verified_at = CURRENT_TIMESTAMP
