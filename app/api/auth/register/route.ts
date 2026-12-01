@@ -1,3 +1,4 @@
+
 import { env } from "cloudflare:workers";
 import { hashPassword, hashToken } from "@/lib/auth/security";
 
@@ -51,57 +52,46 @@ async function sendVerificationEmail(
     displayName: string,
     code: string,
 ): Promise<boolean> {
-    const safeName = escapeHtml(displayName);
+    try {
+        const safeName = escapeHtml(displayName);
 
-    const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            from,
-            to: [email],
-            subject: "Xác minh tài khoản Pi Market Cộng Đồng",
-            html: `
-                <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#302052">
-                    <h2>PI MARKET CỘNG ĐỒNG</h2>
-                    <p>Xin chào ${safeName},</p>
-                    <p>Cảm ơn bạn đã đăng ký tài khoản Pi Market Cộng Đồng.</p>
-                    <p>Mã xác minh email của bạn là:</p>
-                    <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:20px;background:#FFF0CC;text-align:center;border-radius:12px">
-                        ${code}
+        const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                from,
+                to: [email],
+                subject: "Xác minh tài khoản Pi Market Cộng Đồng",
+                html: `
+                    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#302052">
+                        <h2>PI MARKET CỘNG ĐỒNG</h2>
+                        <p>Xin chào ${safeName},</p>
+                        <p>Cảm ơn bạn đã đăng ký tài khoản Pi Market Cộng Đồng.</p>
+                        <p>Mã xác minh email của bạn là:</p>
+                        <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:20px;background:#FFF0CC;text-align:center;border-radius:12px">
+                            ${code}
+                        </div>
+                        <p>Mã xác minh có hiệu lực trong <strong>10 phút</strong>.</p>
+                        <p>Không chia sẻ mã này với bất kỳ ai.</p>
+                        <p>Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
+                        <hr />
+                        <p>Pi Market Cộng Đồng</p>
                     </div>
-                    <p>Mã xác minh có hiệu lực trong <strong>10 phút</strong>.</p>
-                    <p>Không chia sẻ mã này với bất kỳ ai.</p>
-                    <p>Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
-                    <hr />
-                    <p>Pi Market Cộng Đồng</p>
-                </div>
-            `,
-        }),
-    });
+                `,
+            }),
+        });
 
-    return response.ok;
+        return response.ok;
+    } catch {
+        return false;
+    }
 }
 
 export async function POST(request: Request): Promise<Response> {
     try {
-        const emailEnvironment = env as unknown as EmailEnvironment;
-
-        const resendApiKey = emailEnvironment.RESEND_API_KEY;
-        const resendFrom = emailEnvironment.RESEND_FROM;
-
-        if (!resendApiKey || !resendFrom) {
-            return jsonResponse(
-                {
-                    success: false,
-                    message: "Hệ thống gửi email chưa được cấu hình.",
-                },
-                500,
-            );
-        }
-
         const rawBody: unknown = await request.json();
 
         if (
@@ -162,6 +152,21 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
+        const emailEnvironment = env as unknown as EmailEnvironment;
+
+        const resendApiKey = emailEnvironment.RESEND_API_KEY;
+        const resendFrom = emailEnvironment.RESEND_FROM;
+
+        if (!resendApiKey || !resendFrom) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Hệ thống gửi email chưa được cấu hình. Vui lòng thử lại sau.",
+                },
+                503,
+            );
+        }
+
         const db = env.PI_MARKET_DB;
 
         const existingAccount = await db
@@ -179,7 +184,8 @@ export async function POST(request: Request): Promise<Response> {
             return jsonResponse(
                 {
                     success: false,
-                    message: "Email này đã được đăng ký.",
+                    message: "Email này đã được đăng ký. Nếu chưa xác minh, hãy đăng nhập lại sau khi xác minh hoặc yêu cầu gửi lại mã OTP.",
+                    code: "EMAIL_ALREADY_REGISTERED",
                 },
                 409,
             );
@@ -374,8 +380,7 @@ export async function POST(request: Request): Promise<Response> {
                     success: true,
                     verificationRequired: true,
                     emailSent: false,
-                    message:
-                        "Tài khoản đã được tạo nhưng chưa gửi được email xác minh. Bạn có thể yêu cầu gửi lại mã OTP.",
+                    message: "Tài khoản đã được tạo nhưng email xác minh chưa gửi được. Bạn có thể yêu cầu gửi lại mã OTP.",
                     user: {
                         id: userId,
                         displayName,
@@ -392,8 +397,7 @@ export async function POST(request: Request): Promise<Response> {
                 success: true,
                 verificationRequired: true,
                 emailSent: true,
-                message:
-                    "Đăng ký thành công. Mã OTP xác minh đã được gửi đến email của bạn. Mã có hiệu lực trong 10 phút.",
+                message: "Đăng ký thành công. Mã OTP xác minh đã được gửi đến email của bạn. Mã có hiệu lực trong 10 phút.",
                 user: {
                     id: userId,
                     displayName,
@@ -412,15 +416,18 @@ export async function POST(request: Request): Promise<Response> {
                 {
                     success: false,
                     message: "Email này đã được đăng ký.",
+                    code: "EMAIL_ALREADY_REGISTERED",
                 },
                 409,
             );
         }
 
+        console.error("Register account error:", error);
+
         return jsonResponse(
             {
                 success: false,
-                message: "Không thể xử lý đăng ký tài khoản.",
+                message: "Không thể xử lý đăng ký tài khoản. Vui lòng thử lại.",
             },
             500,
         );

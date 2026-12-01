@@ -13,6 +13,15 @@ interface LoginRequestBody {
     password?: unknown;
 }
 
+interface AccountRecord {
+    user_id: string;
+    display_name: string;
+    avatar_url: string | null;
+    user_status: string;
+    email_verified: number;
+    password_hash: string | null;
+}
+
 function jsonResponse(
     data: Record<string, unknown>,
     status = 200,
@@ -25,6 +34,42 @@ function jsonResponse(
         status,
         headers: responseHeaders,
     });
+}
+
+async function recordFailedLogin(
+    db: D1Database,
+    userId: string | null,
+    ipAddress: string | null,
+    userAgent: string | null,
+): Promise<void> {
+    await db
+        .prepare(
+            `INSERT INTO security_audit_logs (
+                id,
+                user_id,
+                event_type,
+                description,
+                ip_address,
+                user_agent,
+                created_at
+            )
+            VALUES (
+                ?,
+                ?,
+                'account_login_failed',
+                'Đăng nhập thất bại',
+                ?,
+                ?,
+                CURRENT_TIMESTAMP
+            )`,
+        )
+        .bind(
+            crypto.randomUUID(),
+            userId,
+            ipAddress,
+            userAgent,
+        )
+        .run();
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -74,37 +119,88 @@ export async function POST(request: Request): Promise<Response> {
 
         const db = env.PI_MARKET_DB;
 
+        const ipAddress = request.headers.get("CF-Connecting-IP");
+        const userAgent = request.headers.get("User-Agent");
+
+        // Giới hạn số lần đăng nhập sai từ cùng một IP:
+        // tối đa 30 lần trong 15 phút.
+        if (ipAddress) {
+            const ipAttempts = await db
+                .prepare(
+                    `SELECT COUNT(*) AS total
+                     FROM security_audit_logs
+                     WHERE event_type = 'account_login_failed'
+                       AND ip_address = ?
+                       AND created_at >= datetime('now', '-15 minutes')`,
+                )
+                .bind(ipAddress)
+                .first<{ total: number }>();
+
+            if ((ipAttempts?.total ?? 0) >= 30) {
+                return jsonResponse(
+                    {
+                        success: false,
+                        message: "Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.",
+                        code: "LOGIN_RATE_LIMITED",
+                    },
+                    429,
+                );
+            }
+        }
+
         const account = await db
             .prepare(
                 `SELECT
-           u.id AS user_id,
-           u.display_name,
-           u.avatar_url,
-           u.status AS user_status,
-           u.email_verified,
-           a.password_hash,
-           a.id AS auth_method_id
-         FROM user_auth_methods a
-         INNER JOIN users u ON u.id = a.user_id
-         WHERE a.provider = 'email'
-           AND a.provider_user_id = ?
-         LIMIT 1`,
+                    u.id AS user_id,
+                    u.display_name,
+                    u.avatar_url,
+                    u.status AS user_status,
+                    u.email_verified,
+                    a.password_hash
+                 FROM user_auth_methods a
+                 INNER JOIN users u ON u.id = a.user_id
+                 WHERE a.provider = 'email'
+                   AND a.provider_user_id = ?
+                 LIMIT 1`,
             )
             .bind(email)
-            .first<{
-                user_id: string;
-                display_name: string;
-                avatar_url: string | null;
-                user_status: string;
-                email_verified: number;
-                password_hash: string | null;
-                auth_method_id: string;
-            }>();
+            .first<AccountRecord>();
 
         if (!account || !account.password_hash) {
+            await recordFailedLogin(
+                db,
+                account?.user_id ?? null,
+                ipAddress,
+                userAgent,
+            );
+
             return jsonResponse(
                 { success: false, message: "Email hoặc mật khẩu không đúng." },
                 401,
+            );
+        }
+
+        // Giới hạn tối đa 8 lần đăng nhập sai trên một tài khoản
+        // trong 15 phút.
+        const accountAttempts = await db
+            .prepare(
+                `SELECT COUNT(*) AS total
+                 FROM security_audit_logs
+                 WHERE user_id = ?
+                   AND event_type = 'account_login_failed'
+                   AND created_at >= datetime('now', '-15 minutes')`,
+            )
+            .bind(account.user_id)
+            .first<{ total: number }>();
+
+        if ((accountAttempts?.total ?? 0) >= 8) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Tài khoản đã có quá nhiều lần đăng nhập sai. Vui lòng thử lại sau 15 phút.",
+                    code: "ACCOUNT_LOGIN_RATE_LIMITED",
+                },
+                429,
             );
         }
 
@@ -114,6 +210,13 @@ export async function POST(request: Request): Promise<Response> {
         );
 
         if (!passwordValid) {
+            await recordFailedLogin(
+                db,
+                account.user_id,
+                ipAddress,
+                userAgent,
+            );
+
             return jsonResponse(
                 { success: false, message: "Email hoặc mật khẩu không đúng." },
                 401,
@@ -124,7 +227,7 @@ export async function POST(request: Request): Promise<Response> {
             return jsonResponse(
                 {
                     success: false,
-                    message: "Tài khoản chưa được xác minh email.",
+                    message: "Tài khoản chưa được xác minh email. Vui lòng xác minh email trước khi đăng nhập.",
                     code: "EMAIL_NOT_VERIFIED",
                 },
                 403,
@@ -152,32 +255,29 @@ export async function POST(request: Request): Promise<Response> {
             Date.now() + getSessionMaxAge() * 1000,
         ).toISOString();
 
-        const ipAddress = request.headers.get("CF-Connecting-IP");
-        const userAgent = request.headers.get("User-Agent");
-
         await db.batch([
             db
                 .prepare(
                     `INSERT INTO user_sessions (
-            id,
-            user_id,
-            session_token_hash,
-            expires_at,
-            created_at,
-            last_seen_at,
-            ip_address,
-            user_agent
-          )
-          VALUES (
-            ?,
-            ?,
-            ?,
-            ?,
-            CURRENT_TIMESTAMP,
-            CURRENT_TIMESTAMP,
-            ?,
-            ?
-          )`,
+                        id,
+                        user_id,
+                        session_token_hash,
+                        expires_at,
+                        created_at,
+                        last_seen_at,
+                        ip_address,
+                        user_agent
+                    )
+                    VALUES (
+                        ?,
+                        ?,
+                        ?,
+                        ?,
+                        CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP,
+                        ?,
+                        ?
+                    )`,
                 )
                 .bind(
                     sessionId,
@@ -190,24 +290,35 @@ export async function POST(request: Request): Promise<Response> {
 
             db
                 .prepare(
+                    `UPDATE users
+                     SET last_login_at = CURRENT_TIMESTAMP,
+                         updated_at = CURRENT_TIMESTAMP
+                     WHERE id = ?
+                       AND status = 'active'
+                       AND email_verified = 1`,
+                )
+                .bind(account.user_id),
+
+            db
+                .prepare(
                     `INSERT INTO security_audit_logs (
-            id,
-            user_id,
-            event_type,
-            description,
-            ip_address,
-            user_agent,
-            created_at
-          )
-          VALUES (
-            ?,
-            ?,
-            'account_login',
-            'Đăng nhập bằng email',
-            ?,
-            ?,
-            CURRENT_TIMESTAMP
-          )`,
+                        id,
+                        user_id,
+                        event_type,
+                        description,
+                        ip_address,
+                        user_agent,
+                        created_at
+                    )
+                    VALUES (
+                        ?,
+                        ?,
+                        'account_login',
+                        'Đăng nhập bằng email thành công',
+                        ?,
+                        ?,
+                        CURRENT_TIMESTAMP
+                    )`,
                 )
                 .bind(
                     auditId,
@@ -232,11 +343,13 @@ export async function POST(request: Request): Promise<Response> {
                 "Set-Cookie": createSessionCookie(sessionToken),
             },
         );
-    } catch {
+    } catch (error) {
+        console.error("Login error:", error);
+
         return jsonResponse(
             {
                 success: false,
-                message: "Không thể xử lý đăng nhập.",
+                message: "Không thể xử lý đăng nhập. Vui lòng thử lại.",
             },
             500,
         );

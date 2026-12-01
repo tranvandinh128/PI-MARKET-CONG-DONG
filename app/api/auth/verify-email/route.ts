@@ -1,9 +1,28 @@
+
 import { env } from "cloudflare:workers";
 import { hashToken } from "@/lib/auth/security";
 
 interface VerifyEmailBody {
     email?: unknown;
     code?: unknown;
+}
+
+interface AuthMethodRecord {
+    user_id: string;
+}
+
+interface VerificationRecord {
+    id: string;
+    user_id: string;
+    code_hash: string;
+    expires_at: string;
+    attempts: number;
+}
+
+interface UserRecord {
+    id: string;
+    status: string;
+    email_verified: number;
 }
 
 function jsonResponse(
@@ -14,7 +33,7 @@ function jsonResponse(
         status,
         headers: {
             "Cache-Control": "no-store",
-        },
+    },
     });
 }
 
@@ -45,7 +64,10 @@ export async function POST(request: Request): Promise<Response> {
                 ? body.code.trim()
                 : "";
 
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (
+            email.length > 254 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        ) {
             return jsonResponse(
                 { success: false, message: "Email không hợp lệ." },
                 400,
@@ -70,7 +92,7 @@ export async function POST(request: Request): Promise<Response> {
                  LIMIT 1`,
             )
             .bind(email)
-            .first<{ user_id: string }>();
+            .first<AuthMethodRecord>();
 
         if (!authMethod) {
             return jsonResponse(
@@ -82,6 +104,44 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
+        const user = await db
+            .prepare(
+                `SELECT id, status, email_verified
+                 FROM users
+                 WHERE id = ?
+                 LIMIT 1`,
+            )
+            .bind(authMethod.user_id)
+            .first<UserRecord>();
+
+        if (!user) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Không tìm thấy tài khoản phù hợp.",
+                },
+                404,
+            );
+        }
+
+        if (user.email_verified === 1 && user.status === "active") {
+            return jsonResponse({
+                success: true,
+                alreadyVerified: true,
+                message: "Email này đã được xác minh. Bạn có thể đăng nhập.",
+            });
+        }
+
+        if (user.status !== "pending_verification") {
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Tài khoản hiện không thể xác minh email.",
+                },
+                403,
+            );
+        }
+
         const verification = await db
             .prepare(
                 `SELECT
@@ -89,8 +149,7 @@ export async function POST(request: Request): Promise<Response> {
                     user_id,
                     code_hash,
                     expires_at,
-                    attempts,
-                    verified_at
+                    attempts
                  FROM verification_codes
                  WHERE user_id = ?
                    AND destination = ?
@@ -100,14 +159,7 @@ export async function POST(request: Request): Promise<Response> {
                  LIMIT 1`,
             )
             .bind(authMethod.user_id, email)
-            .first<{
-                id: string;
-                user_id: string;
-                code_hash: string;
-                expires_at: string;
-                attempts: number;
-                verified_at: string | null;
-            }>();
+            .first<VerificationRecord>();
 
         if (!verification) {
             return jsonResponse(
@@ -129,9 +181,13 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
+        const expirationTime = new Date(
+            verification.expires_at,
+        ).getTime();
+
         if (
-            !verification.expires_at ||
-            new Date(verification.expires_at).getTime() <= Date.now()
+            !Number.isFinite(expirationTime) ||
+            expirationTime <= Date.now()
         ) {
             return jsonResponse(
                 {
@@ -142,15 +198,31 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        await db
+        // Tăng số lần thử có điều kiện.
+        const attemptResult = await db
             .prepare(
                 `UPDATE verification_codes
                  SET attempts = attempts + 1
                  WHERE id = ?
-                   AND verified_at IS NULL`,
+                   AND verified_at IS NULL
+                   AND attempts < 5
+                   AND expires_at > ?`,
             )
-            .bind(verification.id)
+            .bind(
+                verification.id,
+                new Date().toISOString(),
+            )
             .run();
+
+        if ((attemptResult.meta?.changes ?? 0) !== 1) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Mã xác minh không còn hiệu lực hoặc đã vượt quá số lần thử.",
+                },
+                429,
+            );
+        }
 
         const submittedHash = await hashToken(code);
 
@@ -164,16 +236,11 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        const result = await db.batch([
-            db
-                .prepare(
-                    `UPDATE verification_codes
-                     SET verified_at = CURRENT_TIMESTAMP
-                     WHERE id = ?
-                       AND verified_at IS NULL`,
-                )
-                .bind(verification.id),
+        const now = new Date().toISOString();
 
+        // Cập nhật tài khoản, phương thức email và mã OTP
+        // trong cùng một batch giao dịch D1.
+        const results = await db.batch([
             db
                 .prepare(
                     `UPDATE users
@@ -181,14 +248,110 @@ export async function POST(request: Request): Promise<Response> {
                          status = 'active',
                          updated_at = CURRENT_TIMESTAMP
                      WHERE id = ?
-                       AND status = 'pending_verification'`,
+                       AND status = 'pending_verification'
+                       AND email_verified = 0
+                       AND EXISTS (
+                           SELECT 1
+                           FROM verification_codes
+                           WHERE id = ?
+                             AND user_id = ?
+                             AND code_hash = ?
+                             AND verified_at IS NULL
+                             AND expires_at > ?
+                       )`,
                 )
-                .bind(verification.user_id),
+                .bind(
+                    authMethod.user_id,
+                    verification.id,
+                    authMethod.user_id,
+                    submittedHash,
+                    now,
+                ),
+
+            db
+                .prepare(
+                    `UPDATE user_auth_methods
+                     SET verified_at = CURRENT_TIMESTAMP,
+                         updated_at = CURRENT_TIMESTAMP
+                     WHERE user_id = ?
+                       AND provider = 'email'
+                       AND provider_user_id = ?
+                       AND EXISTS (
+                           SELECT 1
+                           FROM users
+                           WHERE id = ?
+                             AND status = 'active'
+                             AND email_verified = 1
+                       )`,
+                )
+                .bind(
+                    authMethod.user_id,
+                    email,
+                    authMethod.user_id,
+                ),
+
+            db
+                .prepare(
+                    `UPDATE verification_codes
+                     SET verified_at = CURRENT_TIMESTAMP
+                     WHERE id = ?
+                       AND user_id = ?
+                       AND verified_at IS NULL
+                       AND EXISTS (
+                           SELECT 1
+                           FROM users
+                           WHERE id = ?
+                             AND status = 'active'
+                             AND email_verified = 1
+                       )`,
+                )
+                .bind(
+                    verification.id,
+                    authMethod.user_id,
+                    authMethod.user_id,
+                ),
         ]);
+
+        const activationChanges =
+            results[0]?.meta?.changes ?? 0;
+
+        if (activationChanges !== 1) {
+            const currentUser = await db
+                .prepare(
+                    `SELECT status, email_verified
+                     FROM users
+                     WHERE id = ?
+                     LIMIT 1`,
+                )
+                .bind(authMethod.user_id)
+                .first<{
+                    status: string;
+                    email_verified: number;
+                }>();
+
+            if (
+                currentUser?.status === "active" &&
+                currentUser.email_verified === 1
+            ) {
+                return jsonResponse({
+                    success: true,
+                    alreadyVerified: true,
+                    message: "Email đã được xác minh. Bạn có thể đăng nhập.",
+                });
+            }
+
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Không thể kích hoạt tài khoản. Vui lòng yêu cầu mã xác minh mới.",
+                },
+                409,
+            );
+        }
 
         return jsonResponse({
             success: true,
-            message: "Xác minh email thành công. Tài khoản của bạn đã được kích hoạt.",
+            message: "Xác minh email thành công. Tài khoản của bạn đã được kích hoạt. Bạn có thể đăng nhập.",
         });
     } catch (error) {
         console.error("Verify email error:", error);
