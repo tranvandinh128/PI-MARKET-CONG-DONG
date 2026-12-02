@@ -33,7 +33,6 @@ export default defineConfig({
         name: "yeupi-db",
         id: "691d95b5-f880-4cd9-bf32-7884f684bb1c",
       }),
-      RESEND_FROM: bindings.text("onboarding@resend.dev"),
     },
   }),
 });

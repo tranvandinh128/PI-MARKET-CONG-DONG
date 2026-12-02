@@ -1,3 +1,4 @@
+
 import { env } from "cloudflare:workers";
 import { hashToken } from "@/lib/auth/security";
 
@@ -6,8 +7,8 @@ interface ForgotPasswordBody {
 }
 
 interface EmailEnvironment {
-    RESEND_API_KEY?: string;
-    RESEND_FROM?: string;
+    MAILJET_API_KEY?: string;
+    MAILJET_SECRET_KEY?: string;
 }
 
 function jsonResponse(
@@ -40,59 +41,95 @@ function escapeHtml(value: string): string {
 
 async function sendResetEmail(
     apiKey: string,
-    from: string,
+    secretKey: string,
     email: string,
     displayName: string,
     code: string,
 ): Promise<boolean> {
-    const safeName = escapeHtml(displayName);
+    try {
+        const safeName = escapeHtml(displayName);
+        const authorization = btoa(`${apiKey}:${secretKey}`);
 
-    const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-            from,
-            to: [email],
-            subject: "Mã khôi phục mật khẩu Pi Market Cộng Đồng",
-            html: `
-                <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#302052">
-                    <h2>PI MARKET CỘNG ĐỒNG</h2>
-                    <p>Xin chào ${safeName},</p>
-                    <p>Bạn đã yêu cầu khôi phục mật khẩu tài khoản.</p>
-                    <p>Mã xác minh để khôi phục mật khẩu của bạn là:</p>
-                    <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:20px;background:#FFF0CC;text-align:center;border-radius:12px">
-                        ${code}
-                    </div>
-                    <p>Mã có hiệu lực trong <strong>10 phút</strong>.</p>
-                    <p>Không chia sẻ mã này với bất kỳ ai.</p>
-                    <p>Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email.</p>
-                    <hr />
-                    <p>Pi Market Cộng Đồng</p>
-                </div>
-            `,
-        }),
-    });
+        const response = await fetch(
+            "https://api.mailjet.com/v3.1/send",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: `Basic ${authorization}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    Messages: [
+                        {
+                            From: {
+                                Email: "tranvandinh1281984@gmail.com",
+                                Name: "Pi Market Cộng Đồng",
+                            },
+                            To: [
+                                {
+                                    Email: email,
+                                    Name: displayName,
+                                },
+                            ],
+                            Subject: "Mã khôi phục mật khẩu Pi Market Cộng Đồng",
+                            TextPart:
+                                `Xin chào ${displayName}. ` +
+                                `Mã khôi phục mật khẩu của bạn là ${code}. ` +
+                                "Mã có hiệu lực trong 10 phút. " +
+                                "Không chia sẻ mã này với bất kỳ ai.",
+                            HTMLPart: `
+                                <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#302052">
+                                    <h2>PI MARKET CỘNG ĐỒNG</h2>
+                                    <p>Xin chào ${safeName},</p>
+                                    <p>Bạn đã yêu cầu khôi phục mật khẩu tài khoản.</p>
+                                    <p>Mã xác minh để khôi phục mật khẩu của bạn là:</p>
+                                    <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:20px;background:#FFF0CC;text-align:center;border-radius:12px">
+                                        ${code}
+                                    </div>
+                                    <p>Mã có hiệu lực trong <strong>10 phút</strong>.</p>
+                                    <p>Không chia sẻ mã này với bất kỳ ai.</p>
+                                    <p>Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.</p>
+                                    <hr />
+                                    <p>Pi Market Cộng Đồng</p>
+                                </div>
+                            `,
+                        },
+                    ],
+                }),
+            },
+        );
 
-    return response.ok;
+        if (!response.ok) {
+            const errorText = await response.text();
+            console.error(
+                "Mailjet password reset email error:",
+                response.status,
+                errorText,
+            );
+            return false;
+        }
+
+        return true;
+    } catch (error) {
+        console.error("Mailjet password reset request failed:", error);
+        return false;
+    }
 }
 
 export async function POST(request: Request): Promise<Response> {
     try {
         const emailEnvironment = env as unknown as EmailEnvironment;
 
-        const resendApiKey = emailEnvironment.RESEND_API_KEY;
-        const resendFrom = emailEnvironment.RESEND_FROM;
+        const mailjetApiKey = emailEnvironment.MAILJET_API_KEY;
+        const mailjetSecretKey = emailEnvironment.MAILJET_SECRET_KEY;
 
-        if (!resendApiKey || !resendFrom) {
+        if (!mailjetApiKey || !mailjetSecretKey) {
             return jsonResponse(
                 {
                     success: false,
                     message: "Hệ thống gửi email chưa được cấu hình.",
                 },
-                500,
+                503,
             );
         }
 
@@ -154,7 +191,8 @@ export async function POST(request: Request): Promise<Response> {
         const genericResponse = () =>
             jsonResponse({
                 success: true,
-                message: "Nếu email thuộc tài khoản hợp lệ, mã khôi phục sẽ được gửi đến email đó.",
+                message:
+                    "Nếu email thuộc tài khoản hợp lệ, mã khôi phục sẽ được gửi đến email đó.",
             });
 
         if (
@@ -237,8 +275,8 @@ export async function POST(request: Request): Promise<Response> {
         ]);
 
         const emailSent = await sendResetEmail(
-            resendApiKey,
-            resendFrom,
+            mailjetApiKey,
+            mailjetSecretKey,
             email,
             account.display_name,
             otp,
@@ -248,7 +286,8 @@ export async function POST(request: Request): Promise<Response> {
             return jsonResponse(
                 {
                     success: false,
-                    message: "Không gửi được email khôi phục. Vui lòng thử lại sau.",
+                    message:
+                        "Không gửi được email khôi phục. Vui lòng thử lại sau.",
                 },
                 502,
             );
