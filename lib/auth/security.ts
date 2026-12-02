@@ -1,5 +1,5 @@
 
-const PBKDF2_ITERATIONS = 600_000;
+const PBKDF2_ITERATIONS = 100_000;
 const SESSION_COOKIE_NAME = "yeupi_session";
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 
@@ -96,8 +96,7 @@ export async function verifyPassword(
 
         if (
             !Number.isSafeInteger(iterations) ||
-            iterations < 100_000 ||
-            iterations > 1_000_000
+            iterations !== PBKDF2_ITERATIONS
         ) {
             return false;
         }
