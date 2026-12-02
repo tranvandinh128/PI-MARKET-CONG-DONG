@@ -19,6 +19,7 @@ type AuthMode =
 type ApiResponse = {
     message?: string;
     error?: string;
+    emailSent?: boolean;
 };
 
 export default function AuthModal({ onClose }: AuthModalProps) {
@@ -75,10 +76,15 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         }
     }
 
+    function updateOTP(value: string) {
+        setCode(value.replace(/\D/g, "").slice(0, 6));
+    }
+
     async function handleRegister(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
         const cleanName = displayName.trim();
+        const cleanEmail = email.trim().toLowerCase();
 
         if (cleanName.length < 2 || cleanName.length > 100) {
             setError("Tên hiển thị phải từ 2 đến 100 ký tự.");
@@ -90,9 +96,11 @@ export default function AuthModal({ onClose }: AuthModalProps) {
             return;
         }
 
+        setEmail(cleanEmail);
+
         const result = await submitRequest("/api/auth/register", {
             displayName: cleanName,
-            email,
+            email: cleanEmail,
             password,
         });
 
@@ -105,6 +113,11 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     async function handleVerify(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
+        if (!/^\d{6}$/.test(code)) {
+            setError("Vui lòng nhập đầy đủ 6 chữ số OTP.");
+            return;
+        }
+
         const result = await submitRequest("/api/auth/verify-email", {
             email,
             code,
@@ -113,10 +126,12 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         if (result) {
             setMode("login");
             setCode("");
+            setPassword("");
         }
     }
 
     async function handleResendCode() {
+        setCode("");
         await submitRequest("/api/auth/resend-verification", {
             email,
         });
@@ -137,6 +152,11 @@ export default function AuthModal({ onClose }: AuthModalProps) {
 
     async function handleVerifyReset(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
+
+        if (!/^\d{6}$/.test(code)) {
+            setError("Vui lòng nhập đầy đủ 6 chữ số OTP.");
+            return;
+        }
 
         const result = await submitRequest("/api/auth/verify-reset-code", {
             email,
@@ -179,6 +199,30 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     const buttonClass =
         "w-full rounded-xl bg-[#302052] px-5 py-3 font-bold text-white transition hover:bg-[#46316D] disabled:cursor-not-allowed disabled:opacity-50";
 
+    const otpInputClass =
+        "w-full rounded-xl border border-[#DED4EC] bg-white px-4 py-4 text-center text-3xl font-black tracking-[0.45em] text-[#302052] outline-none transition focus:border-[#D9AD55] focus:ring-2 focus:ring-[#D9AD55]/20";
+
+    function renderOTPInput() {
+        return (
+            <input
+                type="text"
+                name="one-time-code"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                autoComplete="one-time-code"
+                enterKeyHint="done"
+                placeholder="000000"
+                aria-label="Mã xác minh gồm 6 chữ số"
+                className={otpInputClass}
+                value={code}
+                onChange={(e) => updateOTP(e.target.value)}
+                maxLength={6}
+                minLength={6}
+                required
+            />
+        );
+    }
+
     function renderForm() {
         switch (mode) {
             case "login":
@@ -199,6 +243,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 className={inputClass}
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
+                                autoComplete="email"
                                 required
                             />
 
@@ -208,6 +253,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 className={inputClass}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
+                                autoComplete="current-password"
                                 required
                             />
 
@@ -327,33 +373,30 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                         </h2>
 
                         <p className="mt-2 text-sm text-[#625D70]">
-                            Nhập mã xác thực được gửi đến email của bạn.
+                            Chúng tôi đã tạo yêu cầu xác minh cho địa chỉ email:
+                        </p>
+
+                        <p className="mt-2 break-all rounded-lg bg-[#EEE8F6] p-3 text-sm font-semibold text-[#302052]">
+                            {email}
+                        </p>
+
+                        <p className="mt-4 text-sm text-[#625D70]">
+                            Mở email, lấy mã OTP gồm 6 chữ số và nhập vào ô bên dưới.
+                            Mã có hiệu lực trong 10 phút.
                         </p>
 
                         <form onSubmit={handleVerify} className="mt-6 space-y-4">
-                            <input
-                                type="email"
-                                className={inputClass}
-                                value={email}
-                                readOnly
-                            />
+                            {renderOTPInput()}
 
-                            <input
-                                type="text"
-                                placeholder="Nhập mã OTP 6 số"
-                                className={inputClass}
-                                value={code}
-                                onChange={(e) =>
-                                    setCode(e.target.value.replace(/\D/g, ""))
-                                }
-                                maxLength={6}
-                                required
-                            />
+                            <p className="text-center text-xs text-[#777184]">
+                                Chỉ nhập chữ số. Có thể dán mã hoặc dùng tính năng
+                                tự động điền OTP của thiết bị.
+                            </p>
 
                             <button
                                 type="submit"
                                 className={buttonClass}
-                                disabled={loading}
+                                disabled={loading || code.length !== 6}
                             >
                                 {loading ? "Đang xác thực..." : "Xác thực email"}
                             </button>
@@ -365,7 +408,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                             disabled={loading}
                             className="mt-4 text-sm font-semibold text-[#8C641F] hover:underline disabled:opacity-50"
                         >
-                            Gửi lại mã xác thực
+                            {loading ? "Đang xử lý..." : "Gửi lại mã xác thực"}
                         </button>
                     </>
                 );
@@ -391,6 +434,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 className={inputClass}
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
+                                autoComplete="email"
                                 required
                             />
 
@@ -424,36 +468,19 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                         </h2>
 
                         <p className="mt-2 text-sm text-[#625D70]">
-                            Nhập mã xác thực gửi đến email của bạn.
+                            Nhập mã OTP gồm 6 chữ số gửi đến email của bạn.
                         </p>
 
                         <form
                             onSubmit={handleVerifyReset}
                             className="mt-6 space-y-4"
                         >
-                            <input
-                                type="email"
-                                className={inputClass}
-                                value={email}
-                                readOnly
-                            />
-
-                            <input
-                                type="text"
-                                placeholder="Nhập mã OTP 6 số"
-                                className={inputClass}
-                                value={code}
-                                onChange={(e) =>
-                                    setCode(e.target.value.replace(/\D/g, ""))
-                                }
-                                maxLength={6}
-                                required
-                            />
+                            {renderOTPInput()}
 
                             <button
                                 type="submit"
                                 className={buttonClass}
-                                disabled={loading}
+                                disabled={loading || code.length !== 6}
                             >
                                 {loading ? "Đang xác thực..." : "Xác thực mã"}
                             </button>
@@ -490,6 +517,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 value={newPassword}
                                 onChange={(e) => setNewPassword(e.target.value)}
                                 minLength={8}
+                                autoComplete="new-password"
                                 required
                             />
 
