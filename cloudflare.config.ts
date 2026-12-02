@@ -20,11 +20,30 @@ export default defineConfig({
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-11-28",
     compatibilityFlags: ["nodejs_compat"],
+
+    observability: {
+      logs: {
+        enabled: true,
+        head_sampling_rate: 1,
+        invocation_logs: true,
+        persist: true,
+      },
+      traces: {
+        enabled: false,
+        head_sampling_rate: 1,
+        persist: true,
+      },
+      issue_detection: {
+        enabled: false,
+      },
+    },
+
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
       runWorkerFirst: ["/*", "!/_next/static/*", "!/*/_next/static/*"],
     },
+
     env: {
       ...responseStore.applicationWorker.env,
       ASSETS: bindings.assets(),
