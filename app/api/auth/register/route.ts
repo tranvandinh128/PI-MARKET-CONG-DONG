@@ -13,6 +13,9 @@ interface EmailEnvironment {
     MAILJET_SECRET_KEY?: string;
 }
 
+const MAILJET_SENDER_EMAIL = "no-reply@pipi.com.vn";
+const MAILJET_SENDER_NAME = "Pi Market Cộng Đồng";
+
 function jsonResponse(
     data: Record<string, unknown>,
     status = 200,
@@ -68,8 +71,8 @@ async function sendVerificationEmail(
                     Messages: [
                         {
                             From: {
-                                Email: "tranvandinh1281984@gmail.com",
-                                Name: "Pi Market Cộng Đồng",
+                                Email: MAILJET_SENDER_EMAIL,
+                                Name: MAILJET_SENDER_NAME,
                             },
                             To: [
                                 {
@@ -103,7 +106,13 @@ async function sendVerificationEmail(
 
         if (!response.ok) {
             const errorText = await response.text();
-            console.error("Mailjet send error:", response.status, errorText);
+
+            console.error(
+                "Mailjet send error:",
+                response.status,
+                errorText,
+            );
+
             return false;
         }
 
@@ -188,6 +197,8 @@ export async function POST(request: Request): Promise<Response> {
         const mailjetSecretKey = emailEnvironment.MAILJET_SECRET_KEY;
 
         if (!mailjetApiKey || !mailjetSecretKey) {
+            console.error("Mailjet credentials are not configured.");
+
             return jsonResponse(
                 {
                     success: false,

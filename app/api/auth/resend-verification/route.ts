@@ -11,6 +11,9 @@ interface EmailEnvironment {
     MAILJET_SECRET_KEY?: string;
 }
 
+const MAILJET_SENDER_EMAIL = "no-reply@pipi.com.vn";
+const MAILJET_SENDER_NAME = "Pi Market Cộng Đồng";
+
 function jsonResponse(
     data: Record<string, unknown>,
     status = 200,
@@ -62,8 +65,8 @@ async function sendEmail(
                     Messages: [
                         {
                             From: {
-                                Email: "tranvandinh1281984@gmail.com",
-                                Name: "Pi Market Cộng Đồng",
+                                Email: MAILJET_SENDER_EMAIL,
+                                Name: MAILJET_SENDER_NAME,
                             },
                             To: [
                                 {
