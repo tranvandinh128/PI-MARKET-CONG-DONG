@@ -1,5 +1,9 @@
 
 import { env } from "cloudflare:workers";
+import {
+    isResendConfigured,
+    sendAuthEmail,
+} from "@/lib/email/resend";
 import { hashPassword, hashToken } from "@/lib/auth/security";
 
 interface RegisterRequestBody {
@@ -7,14 +11,6 @@ interface RegisterRequestBody {
     email?: unknown;
     password?: unknown;
 }
-
-interface EmailEnvironment {
-    MAILJET_API_KEY?: string;
-    MAILJET_SECRET_KEY?: string;
-}
-
-const MAILJET_SENDER_EMAIL = "no-reply@pipi.com.vn";
-const MAILJET_SENDER_NAME = "Pi Market Cộng Đồng";
 
 function jsonResponse(
     data: Record<string, unknown>,
@@ -32,95 +28,11 @@ function getClientIP(request: Request): string | null {
     return request.headers.get("CF-Connecting-IP");
 }
 
-function escapeHtml(value: string): string {
-    return value
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
 function generateOTP(): string {
     const bytes = new Uint32Array(1);
     crypto.getRandomValues(bytes);
 
     return (bytes[0] % 1_000_000).toString().padStart(6, "0");
-}
-
-async function sendVerificationEmail(
-    apiKey: string,
-    secretKey: string,
-    email: string,
-    displayName: string,
-    code: string,
-): Promise<boolean> {
-    try {
-        const safeName = escapeHtml(displayName);
-        const authorization = btoa(`${apiKey}:${secretKey}`);
-
-        const response = await fetch(
-            "https://api.mailjet.com/v3.1/send",
-            {
-                method: "POST",
-                headers: {
-                    Authorization: `Basic ${authorization}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    Messages: [
-                        {
-                            From: {
-                                Email: MAILJET_SENDER_EMAIL,
-                                Name: MAILJET_SENDER_NAME,
-                            },
-                            To: [
-                                {
-                                    Email: email,
-                                    Name: displayName,
-                                },
-                            ],
-                            Subject: "Xác minh tài khoản Pi Market Cộng Đồng",
-                            TextPart: `Xin chào ${displayName}. Mã xác minh của bạn là ${code}. Mã có hiệu lực trong 10 phút.`,
-                            HTMLPart: `
-                                <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#302052">
-                                    <h2>PI MARKET CỘNG ĐỒNG</h2>
-                                    <p>Xin chào ${safeName},</p>
-                                    <p>Cảm ơn bạn đã đăng ký tài khoản Pi Market Cộng Đồng.</p>
-                                    <p>Mã xác minh email của bạn là:</p>
-                                    <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:20px;background:#FFF0CC;text-align:center;border-radius:12px">
-                                        ${code}
-                                    </div>
-                                    <p>Mã xác minh có hiệu lực trong <strong>10 phút</strong>.</p>
-                                    <p>Không chia sẻ mã này với bất kỳ ai.</p>
-                                    <p>Nếu bạn không thực hiện đăng ký, hãy bỏ qua email này.</p>
-                                    <hr />
-                                    <p>Pi Market Cộng Đồng</p>
-                                </div>
-                            `,
-                        },
-                    ],
-                }),
-            },
-        );
-
-        if (!response.ok) {
-            const errorText = await response.text();
-
-            console.error(
-                "Mailjet send error:",
-                response.status,
-                errorText,
-            );
-
-            return false;
-        }
-
-        return true;
-    } catch (error) {
-        console.error("Mailjet request failed:", error);
-        return false;
-    }
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -191,18 +103,14 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        const emailEnvironment = env as unknown as EmailEnvironment;
-
-        const mailjetApiKey = emailEnvironment.MAILJET_API_KEY;
-        const mailjetSecretKey = emailEnvironment.MAILJET_SECRET_KEY;
-
-        if (!mailjetApiKey || !mailjetSecretKey) {
-            console.error("Mailjet credentials are not configured.");
+        if (!isResendConfigured()) {
+            console.error("Resend API key is not configured.");
 
             return jsonResponse(
                 {
                     success: false,
-                    message: "Hệ thống gửi email chưa được cấu hình. Vui lòng thử lại sau.",
+                    message:
+                        "Hệ thống gửi email chưa được cấu hình. Vui lòng thử lại sau.",
                 },
                 503,
             );
@@ -225,7 +133,8 @@ export async function POST(request: Request): Promise<Response> {
             return jsonResponse(
                 {
                     success: false,
-                    message: "Email này đã được đăng ký. Nếu chưa xác minh, hãy đăng nhập lại sau khi xác minh hoặc yêu cầu gửi lại mã OTP.",
+                    message:
+                        "Email này đã được đăng ký. Nếu chưa xác minh, hãy đăng nhập lại sau khi xác minh hoặc yêu cầu gửi lại mã OTP.",
                     code: "EMAIL_ALREADY_REGISTERED",
                 },
                 409,
@@ -245,7 +154,8 @@ export async function POST(request: Request): Promise<Response> {
             return jsonResponse(
                 {
                     success: false,
-                    message: "Hệ thống chưa cấu hình vai trò khách hàng.",
+                    message:
+                        "Hệ thống chưa cấu hình vai trò khách hàng.",
                 },
                 500,
             );
@@ -407,13 +317,12 @@ export async function POST(request: Request): Promise<Response> {
 
         await db.batch(statements);
 
-        const emailSent = await sendVerificationEmail(
-            mailjetApiKey,
-            mailjetSecretKey,
-            email,
+        const emailSent = await sendAuthEmail({
+            to: email,
             displayName,
-            otp,
-        );
+            code: otp,
+            purpose: "register",
+        });
 
         if (!emailSent) {
             return jsonResponse(
@@ -421,7 +330,8 @@ export async function POST(request: Request): Promise<Response> {
                     success: true,
                     verificationRequired: true,
                     emailSent: false,
-                    message: "Tài khoản đã được tạo nhưng email xác minh chưa gửi được. Bạn có thể yêu cầu gửi lại mã OTP.",
+                    message:
+                        "Tài khoản đã được tạo nhưng email xác minh chưa gửi được. Bạn có thể yêu cầu gửi lại mã OTP.",
                     user: {
                         id: userId,
                         displayName,
@@ -438,7 +348,8 @@ export async function POST(request: Request): Promise<Response> {
                 success: true,
                 verificationRequired: true,
                 emailSent: true,
-                message: "Đăng ký thành công. Mã OTP xác minh đã được gửi đến email của bạn. Mã có hiệu lực trong 10 phút.",
+                message:
+                    "Đăng ký thành công. Mã OTP xác minh đã được gửi đến email của bạn. Mã có hiệu lực trong 10 phút.",
                 user: {
                     id: userId,
                     displayName,
@@ -468,7 +379,8 @@ export async function POST(request: Request): Promise<Response> {
         return jsonResponse(
             {
                 success: false,
-                message: "Không thể xử lý đăng ký tài khoản. Vui lòng thử lại.",
+                message:
+                    "Không thể xử lý đăng ký tài khoản. Vui lòng thử lại.",
             },
             500,
         );

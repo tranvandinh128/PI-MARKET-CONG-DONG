@@ -1,18 +1,14 @@
 
 import { env } from "cloudflare:workers";
 import { hashToken } from "@/lib/auth/security";
+import {
+    isResendConfigured,
+    sendAuthEmail,
+} from "@/lib/email/resend";
 
 interface ForgotPasswordBody {
     email?: unknown;
 }
-
-interface EmailEnvironment {
-    MAILJET_API_KEY?: string;
-    MAILJET_SECRET_KEY?: string;
-}
-
-const MAILJET_SENDER_EMAIL = "no-reply@pipi.com.vn";
-const MAILJET_SENDER_NAME = "Pi Market Cộng Đồng";
 
 function jsonResponse(
     data: Record<string, unknown>,
@@ -33,100 +29,16 @@ function generateOTP(): string {
     return (bytes[0] % 1_000_000).toString().padStart(6, "0");
 }
 
-function escapeHtml(value: string): string {
-    return value
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
-async function sendResetEmail(
-    apiKey: string,
-    secretKey: string,
-    email: string,
-    displayName: string,
-    code: string,
-): Promise<boolean> {
-    try {
-        const safeName = escapeHtml(displayName);
-        const authorization = btoa(`${apiKey}:${secretKey}`);
-
-        const response = await fetch(
-            "https://api.mailjet.com/v3.1/send",
-            {
-                method: "POST",
-                headers: {
-                    Authorization: `Basic ${authorization}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    Messages: [
-                        {
-                            From: {
-                                Email: MAILJET_SENDER_EMAIL,
-                                Name: MAILJET_SENDER_NAME,
-                            },
-                            To: [
-                                {
-                                    Email: email,
-                                    Name: displayName,
-                                },
-                            ],
-                            Subject: "Mã khôi phục mật khẩu Pi Market Cộng Đồng",
-                            TextPart:
-                                `Xin chào ${displayName}. ` +
-                                `Mã khôi phục mật khẩu của bạn là ${code}. ` +
-                                "Mã có hiệu lực trong 10 phút. " +
-                                "Không chia sẻ mã này với bất kỳ ai.",
-                            HTMLPart: `
-                                <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#302052">
-                                    <h2>PI MARKET CỘNG ĐỒNG</h2>
-                                    <p>Xin chào ${safeName},</p>
-                                    <p>Bạn đã yêu cầu khôi phục mật khẩu tài khoản.</p>
-                                    <p>Mã xác minh để khôi phục mật khẩu của bạn là:</p>
-                                    <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:20px;background:#FFF0CC;text-align:center;border-radius:12px">
-                                        ${code}
-                                    </div>
-                                    <p>Mã có hiệu lực trong <strong>10 phút</strong>.</p>
-                                    <p>Không chia sẻ mã này với bất kỳ ai.</p>
-                                    <p>Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.</p>
-                                    <hr />
-                                    <p>Pi Market Cộng Đồng</p>
-                                </div>
-                            `,
-                        },
-                    ],
-                }),
-            },
-        );
-
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error(
-                "Mailjet password reset email error:",
-                response.status,
-                errorText,
-            );
-            return false;
-        }
-
-        return true;
-    } catch (error) {
-        console.error("Mailjet password reset request failed:", error);
-        return false;
-    }
-}
-
 export async function POST(request: Request): Promise<Response> {
+    let db: D1Database | undefined;
+    let verificationId: string | undefined;
+    let accountId: string | undefined;
+    let email: string | undefined;
+    let emailSent = false;
+
     try {
-        const emailEnvironment = env as unknown as EmailEnvironment;
-
-        const mailjetApiKey = emailEnvironment.MAILJET_API_KEY;
-        const mailjetSecretKey = emailEnvironment.MAILJET_SECRET_KEY;
-
-        if (!mailjetApiKey || !mailjetSecretKey) {
+        // Kiểm tra cấu hình Resend.
+        if (!isResendConfigured()) {
             return jsonResponse(
                 {
                     success: false,
@@ -136,6 +48,7 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
+        // Kiểm tra dữ liệu đầu vào.
         const rawBody: unknown = await request.json();
 
         if (
@@ -144,14 +57,17 @@ export async function POST(request: Request): Promise<Response> {
             Array.isArray(rawBody)
         ) {
             return jsonResponse(
-                { success: false, message: "Dữ liệu không hợp lệ." },
+                {
+                    success: false,
+                    message: "Dữ liệu không hợp lệ.",
+                },
                 400,
             );
         }
 
         const body = rawBody as ForgotPasswordBody;
 
-        const email =
+        email =
             typeof body.email === "string"
                 ? body.email.trim().toLowerCase()
                 : "";
@@ -161,13 +77,17 @@ export async function POST(request: Request): Promise<Response> {
             !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
         ) {
             return jsonResponse(
-                { success: false, message: "Email không hợp lệ." },
+                {
+                    success: false,
+                    message: "Email không hợp lệ.",
+                },
                 400,
             );
         }
 
-        const db = env.YEUPI_DB;
+        db = env.YEUPI_DB;
 
+        // Tìm tài khoản sử dụng email.
         const account = await db
             .prepare(
                 `SELECT
@@ -206,6 +126,8 @@ export async function POST(request: Request): Promise<Response> {
             return genericResponse();
         }
 
+        accountId = account.id;
+
         // Giới hạn tối đa 3 lần yêu cầu trong 15 phút.
         const recentRequests = await db
             .prepare(
@@ -223,69 +145,70 @@ export async function POST(request: Request): Promise<Response> {
             return genericResponse();
         }
 
+        // Tạo mã OTP mới.
         const otp = generateOTP();
         const otpHash = await hashToken(otp);
 
-        const verificationId = crypto.randomUUID();
+        verificationId = crypto.randomUUID();
 
         const expiresAt = new Date(
             Date.now() + 10 * 60 * 1000,
         ).toISOString();
 
-        // Vô hiệu hóa mã khôi phục cũ và tạo mã mới.
-        await db.batch([
-            db
+        // Chỉ tạo mã mới, chưa vô hiệu hóa mã cũ.
+        await db
+            .prepare(
+                `INSERT INTO verification_codes (
+                    id,
+                    user_id,
+                    destination,
+                    verification_type,
+                    code_hash,
+                    expires_at,
+                    attempts,
+                    created_at
+                )
+                VALUES (
+                    ?,
+                    ?,
+                    ?,
+                    'password_reset',
+                    ?,
+                    ?,
+                    0,
+                    CURRENT_TIMESTAMP
+                )`,
+            )
+            .bind(
+                verificationId,
+                account.id,
+                email,
+                otpHash,
+                expiresAt,
+            )
+            .run();
+
+        // Gửi email khôi phục mật khẩu bằng Resend.
+        emailSent = await sendAuthEmail({
+            to: email,
+            displayName: account.display_name,
+            code: otp,
+            purpose: "password-reset",
+        });
+
+        if (!emailSent) {
+            // Gửi thất bại: chỉ vô hiệu hóa mã vừa tạo.
+            // Các mã cũ vẫn được giữ nguyên.
+            await db
                 .prepare(
                     `UPDATE verification_codes
                      SET verified_at = CURRENT_TIMESTAMP
-                     WHERE user_id = ?
-                       AND destination = ?
-                       AND verification_type = 'password_reset'
+                     WHERE id = ?
                        AND verified_at IS NULL`,
                 )
-                .bind(account.id, email),
+                .bind(verificationId)
+                .run();
 
-            db
-                .prepare(
-                    `INSERT INTO verification_codes (
-                        id,
-                        user_id,
-                        destination,
-                        verification_type,
-                        code_hash,
-                        expires_at,
-                        attempts,
-                        created_at
-                    )
-                    VALUES (
-                        ?,
-                        ?,
-                        ?,
-                        'password_reset',
-                        ?,
-                        ?,
-                        0,
-                        CURRENT_TIMESTAMP
-                    )`,
-                )
-                .bind(
-                    verificationId,
-                    account.id,
-                    email,
-                    otpHash,
-                    expiresAt,
-                ),
-        ]);
-
-        const emailSent = await sendResetEmail(
-            mailjetApiKey,
-            mailjetSecretKey,
-            email,
-            account.display_name,
-            otp,
-        );
-
-        if (!emailSent) {
             return jsonResponse(
                 {
                     success: false,
@@ -296,9 +219,53 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
+        // Gửi thành công: vô hiệu hóa các mã khôi phục cũ.
+        // Giữ lại mã mới vừa gửi.
+        await db
+            .prepare(
+                `UPDATE verification_codes
+                 SET verified_at = CURRENT_TIMESTAMP
+                 WHERE user_id = ?
+                   AND destination = ?
+                   AND verification_type = 'password_reset'
+                   AND verified_at IS NULL
+                   AND id != ?`,
+            )
+            .bind(
+                account.id,
+                email,
+                verificationId,
+            )
+            .run();
+
         return genericResponse();
     } catch (error) {
         console.error("Forgot password error:", error);
+
+        // Nếu phát sinh lỗi trước khi gửi email thành công,
+        // vô hiệu hóa mã mới nếu mã đó đã được tạo.
+        if (
+            db &&
+            verificationId &&
+            !emailSent
+        ) {
+            try {
+                await db
+                    .prepare(
+                        `UPDATE verification_codes
+                         SET verified_at = CURRENT_TIMESTAMP
+                         WHERE id = ?
+                           AND verified_at IS NULL`,
+                    )
+                    .bind(verificationId)
+                    .run();
+            } catch (cleanupError) {
+                console.error(
+                    "Forgot password OTP cleanup error:",
+                    cleanupError,
+                );
+            }
+        }
 
         return jsonResponse(
             {
