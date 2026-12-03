@@ -2,6 +2,8 @@
 import { env } from "cloudflare:workers";
 import {
     verifyPassword,
+    hashPassword,
+    needsPasswordRehash,
     generateToken,
     hashToken,
     createSessionCookie,
@@ -122,8 +124,7 @@ export async function POST(request: Request): Promise<Response> {
         const ipAddress = request.headers.get("CF-Connecting-IP");
         const userAgent = request.headers.get("User-Agent");
 
-        // Giới hạn số lần đăng nhập sai từ cùng một IP:
-        // tối đa 30 lần trong 15 phút.
+        // Giới hạn tối đa 30 lần đăng nhập sai từ một IP trong 15 phút.
         if (ipAddress) {
             const ipAttempts = await db
                 .prepare(
@@ -180,8 +181,7 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        // Giới hạn tối đa 8 lần đăng nhập sai trên một tài khoản
-        // trong 15 phút.
+        // Giới hạn tối đa 8 lần đăng nhập sai trên một tài khoản trong 15 phút.
         const accountAttempts = await db
             .prepare(
                 `SELECT COUNT(*) AS total
@@ -243,6 +243,35 @@ export async function POST(request: Request): Promise<Response> {
                 },
                 403,
             );
+        }
+
+        // Tự nâng cấp mã băm cũ lên 600.000 vòng sau khi xác thực thành công.
+        if (needsPasswordRehash(account.password_hash)) {
+            try {
+                const upgradedHash = await hashPassword(password);
+
+                await db
+                    .prepare(
+                        `UPDATE user_auth_methods
+                         SET password_hash = ?
+                         WHERE user_id = ?
+                           AND provider = 'email'
+                           AND password_hash = ?`,
+                    )
+                    .bind(
+                        upgradedHash,
+                        account.user_id,
+                        account.password_hash,
+                    )
+                    .run();
+
+                console.log(
+                    "Password hash upgraded to current security settings.",
+                );
+            } catch (rehashError) {
+                // Không khóa người dùng khỏi tài khoản nếu thao tác nâng cấp gặp lỗi.
+                console.error("Password rehash upgrade error:", rehashError);
+            }
         }
 
         const sessionToken = generateToken();

@@ -1,5 +1,7 @@
 
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 600_000;
+const LEGACY_PBKDF2_ITERATIONS = 100_000;
+
 const SESSION_COOKIE_NAME = "yeupi_session";
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 
@@ -76,37 +78,59 @@ export async function hashPassword(password: string): Promise<string> {
     ].join("$");
 }
 
-export async function verifyPassword(
-    password: string,
+export function getPasswordHashIterations(
     storedHash: string,
-): Promise<boolean> {
+): number | null {
     try {
         const parts = storedHash.split("$");
 
-        if (parts.length !== 5) return false;
+        if (parts.length !== 5) return null;
 
         const [algorithm, hashAlgorithm, iterationString, saltHex, hashHex] =
             parts;
 
         if (algorithm !== "pbkdf2" || hashAlgorithm !== "sha256") {
-            return false;
+            return null;
         }
 
         const iterations = Number(iterationString);
 
         if (
-            !Number.isSafeInteger(iterations) ||
+            iterations !== LEGACY_PBKDF2_ITERATIONS &&
             iterations !== PBKDF2_ITERATIONS
         ) {
-            return false;
+            return null;
         }
 
         const salt = hexToBytes(saltHex);
-        const expectedHash = hexToBytes(hashHex);
+        const hash = hexToBytes(hashHex);
 
-        if (salt.length !== 16 || expectedHash.length !== 32) {
-            return false;
+        if (salt.length !== 16 || hash.length !== 32) {
+            return null;
         }
+
+        return iterations;
+    } catch {
+        return null;
+    }
+}
+
+export function needsPasswordRehash(storedHash: string): boolean {
+    return getPasswordHashIterations(storedHash) !== PBKDF2_ITERATIONS;
+}
+
+export async function verifyPassword(
+    password: string,
+    storedHash: string,
+): Promise<boolean> {
+    try {
+        const iterations = getPasswordHashIterations(storedHash);
+
+        if (iterations === null) return false;
+
+        const parts = storedHash.split("$");
+        const salt = hexToBytes(parts[3]);
+        const expectedHash = hexToBytes(parts[4]);
 
         const derived = await derivePasswordKey(
             password,
@@ -116,7 +140,10 @@ export async function verifyPassword(
 
         const actualHash = bytesToHex(new Uint8Array(derived));
 
-        return constantTimeEqual(actualHash, hashHex.toLowerCase());
+        return constantTimeEqual(
+            actualHash,
+            parts[4].toLowerCase(),
+        );
     } catch {
         return false;
     }
