@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -20,6 +19,7 @@ type ApiResponse = {
     message?: string;
     error?: string;
     emailSent?: boolean;
+    code?: string;
 };
 
 export default function AuthModal({ onClose }: AuthModalProps) {
@@ -55,6 +55,12 @@ export default function AuthModal({ onClose }: AuthModalProps) {
             });
 
             const data = (await response.json().catch(() => ({}))) as ApiResponse;
+
+            // Tài khoản chưa xác minh là một trạng thái cần xử lý riêng:
+            // trả dữ liệu về handleLogin để tự mở màn hình nhập OTP.
+            if (!response.ok && data.code === "EMAIL_NOT_VERIFIED") {
+                return data;
+            }
 
             if (!response.ok) {
                 throw new Error(
@@ -107,6 +113,13 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         if (result) {
             setMode("verify");
             setCode("");
+
+            if (result.emailSent === false) {
+                setMessage(
+                    result.message ||
+                    "Tài khoản đã được tạo nhưng email chưa gửi được. Vui lòng chọn Gửi lại mã xác thực."
+                );
+            }
         }
     }
 
@@ -119,7 +132,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         }
 
         const result = await submitRequest("/api/auth/verify-email", {
-            email,
+            email: email.trim().toLowerCase(),
             code,
         });
 
@@ -127,21 +140,36 @@ export default function AuthModal({ onClose }: AuthModalProps) {
             setMode("login");
             setCode("");
             setPassword("");
+            setMessage(
+                result.message || "Email đã được xác minh. Bạn có thể đăng nhập."
+            );
         }
     }
 
     async function handleResendCode() {
+        const cleanEmail = email.trim().toLowerCase();
+
+        if (!cleanEmail) {
+            setError("Vui lòng nhập địa chỉ email cần xác minh.");
+            return;
+        }
+
+        setEmail(cleanEmail);
         setCode("");
+
         await submitRequest("/api/auth/resend-verification", {
-            email,
+            email: cleanEmail,
         });
     }
 
     async function handleForgotPassword(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
+        const cleanEmail = email.trim().toLowerCase();
+        setEmail(cleanEmail);
+
         const result = await submitRequest("/api/auth/forgot-password", {
-            email,
+            email: cleanEmail,
         });
 
         if (result) {
@@ -159,7 +187,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         }
 
         const result = await submitRequest("/api/auth/verify-reset-code", {
-            email,
+            email: email.trim().toLowerCase(),
             code,
         });
 
@@ -172,7 +200,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
         e.preventDefault();
 
         const result = await submitRequest("/api/auth/reset-password", {
-            email,
+            email: email.trim().toLowerCase(),
             newPassword,
         });
 
@@ -187,10 +215,24 @@ export default function AuthModal({ onClose }: AuthModalProps) {
     async function handleLogin(e: FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
-        await submitRequest("/api/auth/login", {
-            email,
+        const cleanEmail = email.trim().toLowerCase();
+        setEmail(cleanEmail);
+
+        const result = await submitRequest("/api/auth/login", {
+            email: cleanEmail,
             password,
         });
+
+        if (result?.code === "EMAIL_NOT_VERIFIED") {
+            setMode("verify");
+            setCode("");
+            setPassword("");
+            setMessage("");
+            setError(
+                result.message ||
+                "Email của tài khoản chưa được xác minh. Hãy nhập mã OTP hoặc gửi lại mã xác thực."
+            );
+        }
     }
 
     const inputClass =
@@ -373,7 +415,7 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                         </h2>
 
                         <p className="mt-2 text-sm text-[#625D70]">
-                            Chúng tôi đã tạo yêu cầu xác minh cho địa chỉ email:
+                            Hãy xác minh địa chỉ email của tài khoản:
                         </p>
 
                         <p className="mt-2 break-all rounded-lg bg-[#EEE8F6] p-3 text-sm font-semibold text-[#302052]">
@@ -402,14 +444,28 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                             </button>
                         </form>
 
-                        <button
-                            type="button"
-                            onClick={handleResendCode}
-                            disabled={loading}
-                            className="mt-4 text-sm font-semibold text-[#8C641F] hover:underline disabled:opacity-50"
-                        >
-                            {loading ? "Đang xử lý..." : "Gửi lại mã xác thực"}
-                        </button>
+                        <div className="mt-4 flex flex-col gap-3">
+                            <button
+                                type="button"
+                                onClick={handleResendCode}
+                                disabled={loading}
+                                className="text-left text-sm font-semibold text-[#8C641F] hover:underline disabled:opacity-50"
+                            >
+                                {loading ? "Đang xử lý..." : "Gửi lại mã xác thực"}
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    clearMessages();
+                                    setCode("");
+                                    setMode("login");
+                                }}
+                                className="text-left text-sm font-semibold text-[#302052] hover:underline"
+                            >
+                                ← Quay lại đăng nhập
+                            </button>
+                        </div>
                     </>
                 );
 
@@ -485,6 +541,17 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                                 {loading ? "Đang xác thực..." : "Xác thực mã"}
                             </button>
                         </form>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                clearMessages();
+                                setMode("login");
+                            }}
+                            className="mt-4 text-sm font-semibold text-[#302052] hover:underline"
+                        >
+                            ← Quay lại đăng nhập
+                        </button>
                     </>
                 );
 
