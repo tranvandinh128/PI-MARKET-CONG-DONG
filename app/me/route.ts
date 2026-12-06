@@ -96,6 +96,33 @@ export async function GET(request: Request): Promise<Response> {
             .bind(session.session_id)
             .run();
 
+        const emailMethod = await db
+            .prepare(
+                `SELECT email
+                 FROM user_auth_methods
+                 WHERE user_id = ?
+                   AND provider = 'email'
+                 ORDER BY is_primary DESC
+                 LIMIT 1`,
+            )
+            .bind(session.user_id)
+            .first<{ email: string | null }>();
+
+        const roleResult = await db
+            .prepare(
+                `SELECT r.role_code
+                 FROM user_roles ur
+                 INNER JOIN roles r ON r.id = ur.role_id
+                 WHERE ur.user_id = ?
+                   AND ur.status = 'active'
+                   AND (
+                       ur.expires_at IS NULL
+                       OR datetime(ur.expires_at) > CURRENT_TIMESTAMP
+                   )`,
+            )
+            .bind(session.user_id)
+            .all<{ role_code: string }>();
+
         return jsonResponse({
             success: true,
             authenticated: true,
@@ -103,9 +130,18 @@ export async function GET(request: Request): Promise<Response> {
                 id: session.user_id,
                 displayName: session.display_name,
                 avatarUrl: session.avatar_url,
+                email: emailMethod?.email ?? null,
+                emailVerified: session.email_verified === 1,
+                accountStatus: session.user_status,
+                roles: roleResult.results.map((role) => role.role_code),
+            },
+            session: {
+                expiresAt: session.expires_at,
             },
         });
-    } catch {
+    } catch (error) {
+        console.error("Session lookup error:", error);
+
         return jsonResponse(
             {
                 success: false,

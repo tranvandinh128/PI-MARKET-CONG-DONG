@@ -149,15 +149,27 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        await db
+        const attemptResult = await db
             .prepare(
                 `UPDATE verification_codes
                  SET attempts = attempts + 1
                  WHERE id = ?
-                   AND verified_at IS NULL`,
+                   AND verified_at IS NULL
+                   AND attempts < 5
+                   AND expires_at > ?`,
             )
-            .bind(verification.id)
+            .bind(verification.id, new Date().toISOString())
             .run();
+
+        if ((attemptResult.meta?.changes ?? 0) !== 1) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message: "Mã khôi phục không còn hiệu lực hoặc đã vượt quá số lần thử. Vui lòng yêu cầu mã mới.",
+                },
+                429,
+            );
+        }
 
         const submittedHash = await hashToken(code);
 

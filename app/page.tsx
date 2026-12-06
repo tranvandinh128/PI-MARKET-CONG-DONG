@@ -19,7 +19,7 @@ const navigation = [
   { label: "Giỏ hàng", href: "#gio-hang" },
   { label: "Đơn hàng", href: "#don-hang" },
   { label: "Theo dõi vận chuyển", href: "#van-chuyen" },
-  { label: "Tài khoản cá nhân", href: "#tai-khoan" },
+  { label: "Tài khoản cá nhân", href: "/account" },
   { label: "Trung tâm hỗ trợ khách hàng", href: "#ho-tro" },
 ];
 
@@ -156,7 +156,6 @@ export default function Home() {
                 <a
                   key={item.href}
                   href={item.href}
-                  onClick={item.href === "#tai-khoan" ? openAuthModal : undefined}
                   className={`shrink-0 rounded-full px-3 py-2 text-xs font-semibold transition ${index === 0
                     ? "bg-[#FFF0CC] text-[#302052]"
                     : "text-white/85 hover:bg-white/10 hover:text-[#FFF0CC]"
@@ -478,8 +477,8 @@ export default function Home() {
                 <a
                   id={item.id}
                   key={item.id}
-                  href="#tai-khoan"
-                  onClick={openAuthModal}
+                  href={item.id === "tai-khoan" ? "/account" : "#tai-khoan"}
+                  onClick={item.id === "tai-khoan" ? undefined : openAuthModal}
                   className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:border-[#D9AD55] hover:shadow-md"
                 >
                   <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#FFF0CC] text-3xl">{item.icon}</div>
@@ -680,12 +679,11 @@ export default function Home() {
               { icon: "▦", label: "Danh mục", href: "#danh-muc" },
               { icon: "🛍️", label: "Sản phẩm", href: "#san-pham" },
               { icon: "🛒", label: "Giỏ hàng", href: "#gio-hang" },
-              { icon: "👤", label: "Tài khoản", href: "#tai-khoan" },
+              { icon: "👤", label: "Tài khoản", href: "/account" },
             ].map((item, index) => (
               <a
                 key={item.label}
                 href={item.href}
-                onClick={item.href === "#tai-khoan" ? openAuthModal : undefined}
                 className={`flex min-h-16 flex-col items-center justify-center gap-1 py-2 text-center transition ${index === 0 ? "text-[#302052]" : "text-[#625D70] hover:text-[#302052]"
                   }`}
               >
@@ -696,7 +694,12 @@ export default function Home() {
           </div>
         </nav>
       </main>
-      {isAuthModalOpen && <AuthModal onClose={() => setIsAuthModalOpen(false)} />}
+      {isAuthModalOpen && (
+        <AuthModal
+          onClose={() => setIsAuthModalOpen(false)}
+          onAuthenticated={() => window.location.assign("/account")}
+        />
+      )}
     </>
   );
 }

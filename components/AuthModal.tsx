@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 
 type AuthModalProps = {
     onClose: () => void;
+    onAuthenticated?: () => void;
 };
 
 type AuthMode =
@@ -16,13 +17,17 @@ type AuthMode =
     | "reset";
 
 type ApiResponse = {
+    success?: boolean;
     message?: string;
     error?: string;
     emailSent?: boolean;
     code?: string;
 };
 
-export default function AuthModal({ onClose }: AuthModalProps) {
+export default function AuthModal({
+    onClose,
+    onAuthenticated,
+}: AuthModalProps) {
     const [mode, setMode] = useState<AuthMode>("login");
     const [displayName, setDisplayName] = useState("");
     const [email, setEmail] = useState("");
@@ -232,6 +237,11 @@ export default function AuthModal({ onClose }: AuthModalProps) {
                 result.message ||
                 "Email của tài khoản chưa được xác minh. Hãy nhập mã OTP hoặc gửi lại mã xác thực."
             );
+            return;
+        }
+
+        if (result?.success === true) {
+            onAuthenticated?.();
         }
     }
 
@@ -579,11 +589,12 @@ export default function AuthModal({ onClose }: AuthModalProps) {
 
                             <input
                                 type="password"
-                                placeholder="Mật khẩu mới (tối thiểu 8 ký tự)"
+                                placeholder="Mật khẩu mới (12–128 ký tự)"
                                 className={inputClass}
                                 value={newPassword}
                                 onChange={(e) => setNewPassword(e.target.value)}
-                                minLength={8}
+                                minLength={12}
+                                maxLength={128}
                                 autoComplete="new-password"
                                 required
                             />
