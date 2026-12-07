@@ -14,3 +14,11 @@ Thumbs.db
 
 # Local environment secrets
 .dev.vars
+
+# Local database backups and temporary files
+backup-*/
+*-before-reset.sql
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+test-pbkdf2.mjs

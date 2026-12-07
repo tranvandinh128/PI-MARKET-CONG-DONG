@@ -51,6 +51,24 @@ export function evaluateRecovery(
 ): AIHubRecoveryDecision {
     const action = determineAction(task.fallbackPolicy);
 
+    if (
+        !Number.isSafeInteger(task.retryCount) ||
+        task.retryCount < 0 ||
+        !Number.isSafeInteger(task.maxRetries) ||
+        task.maxRetries < 0 ||
+        task.retryCount > task.maxRetries
+    ) {
+        return {
+            taskId: task.id,
+            eligible: false,
+            action: "stop",
+            reason: "Task retry limits are invalid.",
+            retryCount: task.retryCount,
+            maxRetries: task.maxRetries,
+            decidedAt: new Date().toISOString(),
+        };
+    }
+
     if (task.status !== "failed") {
         return {
             taskId: task.id,
@@ -123,6 +141,7 @@ export function markTaskForRecovery(
 
     updateTask(taskId, {
         status: "queued",
+        retryCount: task.retryCount + 1,
         metadata: {
             ...task.metadata,
             recoveryDecision: decision,

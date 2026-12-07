@@ -75,5 +75,5 @@ export function createAIProvider(): AIProvider {
  * trong cấu hình máy chủ hay chưa.
  */
 export function isAIProviderConfigured(): boolean {
-    return getAIProviderName() !== "none";
+    return false;
 }

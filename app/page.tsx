@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import AuthModal from "../components/AuthModal";
 
@@ -16,7 +16,7 @@ const navigation = [
   { label: "Thiện nguyện", href: "#thien-nguyen" },
   { label: "Đăng ký nhu cầu pháo hoa", href: "#phao-hoa" },
   { label: "Tin tức Pi Network", href: "#tin-tuc" },
-  { label: "Giỏ hàng", href: "#gio-hang" },
+  { label: "Giỏ hàng", href: "/cart" },
   { label: "Đơn hàng", href: "#don-hang" },
   { label: "Theo dõi vận chuyển", href: "#van-chuyen" },
   { label: "Tài khoản cá nhân", href: "/account" },
@@ -34,32 +34,103 @@ const categories = [
   { icon: "🛍️", name: "Sản phẩm khác" },
 ];
 
-const products = [
-  {
-    icon: "📱",
-    name: "Điện thoại và thiết bị công nghệ",
-    description: "Khám phá các sản phẩm công nghệ.",
-    category: "Điện tử",
-  },
-  {
-    icon: "👔",
-    name: "Thời trang và phụ kiện",
-    description: "Phong cách dành cho mọi người.",
-    category: "Thời trang",
-  },
-  {
-    icon: "🌾",
-    name: "Đặc sản và sản phẩm địa phương",
-    description: "Kết nối sản vật từ mọi miền.",
-    category: "Đặc sản",
-  },
-  {
-    icon: "🏡",
-    name: "Đồ dùng gia đình",
-    description: "Tiện ích cho cuộc sống.",
-    category: "Gia đình",
-  },
-];
+interface CatalogProduct {
+  id: string;
+  product_name: string;
+  short_description: string | null;
+  price_vnd: number;
+  pi_pricing_mode: "market_reference" | "seller_fixed" | "both";
+  seller_fixed_price_pi: string | null;
+  price_pi_market: string | null;
+  product_slug: string;
+  category_name: string | null;
+  shop_name: string;
+}
+
+interface CatalogDemoProduct {
+  id: string;
+  product_name: string;
+  category_name: string;
+  description: string;
+  icon: string;
+  is_demo: true;
+}
+
+type CatalogPriceDisplayMode = "PI" | "VND" | "BOTH";
+
+interface CatalogPricing {
+  displayMode: CatalogPriceDisplayMode;
+  marketRateAvailable: boolean;
+  unavailableReason: string | null;
+}
+
+type CatalogState =
+  | { status: "loading" }
+  | { status: "error" }
+  | {
+      status: "loaded";
+      products: CatalogProduct[];
+      demoProducts: CatalogDemoProduct[];
+      pricing: CatalogPricing;
+    };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isCatalogProduct(value: unknown): value is CatalogProduct {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.product_name === "string" &&
+    (typeof value.short_description === "string" ||
+      value.short_description === null) &&
+    typeof value.price_vnd === "number" &&
+    (value.pi_pricing_mode === "market_reference" ||
+      value.pi_pricing_mode === "seller_fixed" ||
+      value.pi_pricing_mode === "both") &&
+    (typeof value.seller_fixed_price_pi === "string" ||
+      value.seller_fixed_price_pi === null) &&
+    (typeof value.price_pi_market === "string" ||
+      value.price_pi_market === null) &&
+    typeof value.product_slug === "string" &&
+    (typeof value.category_name === "string" ||
+      value.category_name === null) &&
+    typeof value.shop_name === "string"
+  );
+}
+
+function isCatalogPricing(value: unknown): value is CatalogPricing {
+  if (!isRecord(value)) return false;
+  return (
+    (value.displayMode === "PI" ||
+      value.displayMode === "VND" ||
+      value.displayMode === "BOTH") &&
+    typeof value.marketRateAvailable === "boolean" &&
+    (typeof value.unavailableReason === "string" ||
+      value.unavailableReason === null)
+  );
+}
+
+function isCatalogDemoProduct(value: unknown): value is CatalogDemoProduct {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.product_name === "string" &&
+    typeof value.category_name === "string" &&
+    typeof value.description === "string" &&
+    typeof value.icon === "string" &&
+    value.is_demo === true
+  );
+}
+
+function formatPrice(value: number): string {
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
 
 const shortcuts = [
   { icon: "🏪", title: "Gian hàng", detail: "Kết nối người bán", href: "#cua-hang" },
@@ -77,11 +148,104 @@ const accountModules = [
 
 export default function Home() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [catalogState, setCatalogState] = useState<CatalogState>({
+    status: "loading",
+  });
+  const [addingProductId, setAddingProductId] = useState<string | null>(null);
+  const [cartMessage, setCartMessage] = useState("");
 
   const openAuthModal = (event?: MouseEvent<HTMLAnchorElement>) => {
     event?.preventDefault();
     setIsAuthModalOpen(true);
   };
+
+  const loadCatalog = useCallback(async () => {
+    setCatalogState({ status: "loading" });
+
+    try {
+      const response = await fetch("/api/products", {
+        method: "GET",
+        cache: "no-store",
+      });
+      const data: unknown = await response.json();
+
+      if (
+        !response.ok ||
+        !isRecord(data) ||
+        data.success !== true ||
+        !Array.isArray(data.products) ||
+        !data.products.every(isCatalogProduct) ||
+        !Array.isArray(data.demoProducts) ||
+        !data.demoProducts.every(isCatalogDemoProduct) ||
+        !isCatalogPricing(data.pricing)
+      ) {
+        throw new Error("Public catalog request failed.");
+      }
+
+      setCatalogState({
+        status: "loaded",
+        products: data.products,
+        demoProducts: data.demoProducts,
+        pricing: data.pricing,
+      });
+    } catch (error) {
+      console.error("Could not load public product catalog:", error);
+      setCatalogState({ status: "error" });
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  async function handleAddToCart(productId: string) {
+    setAddingProductId(productId);
+    setCartMessage("");
+
+    try {
+      const response = await fetch("/api/cart", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ productId }),
+      });
+      const data: unknown = await response.json();
+
+      if (response.status === 401) {
+        setCartMessage("Đăng nhập để thêm sản phẩm vào giỏ hàng.");
+        openAuthModal();
+        return;
+      }
+
+      if (
+        !response.ok ||
+        !isRecord(data) ||
+        data.success !== true ||
+        typeof data.added !== "boolean"
+      ) {
+        throw new Error(
+          isRecord(data) && typeof data.message === "string"
+            ? data.message
+            : "Không thể thêm sản phẩm vào giỏ hàng.",
+        );
+      }
+
+      setCartMessage(
+        data.added
+          ? "Đã thêm sản phẩm vào giỏ hàng."
+          : "Sản phẩm đã có trong giỏ; bạn có thể chỉnh số lượng tại giỏ hàng.",
+      );
+    } catch (error) {
+      setCartMessage(
+        error instanceof Error
+          ? error.message
+          : "Không thể thêm sản phẩm vào giỏ hàng.",
+      );
+    } finally {
+      setAddingProductId(null);
+    }
+  }
 
   return (
     <>
@@ -141,7 +305,7 @@ export default function Home() {
                 Đăng nhập
               </a>
               <a
-                href="#gio-hang"
+                href="/cart"
                 className="rounded-full bg-[#FFF0CC] px-3 py-2 text-xs font-extrabold text-[#302052] transition hover:bg-[#F5DFAE] sm:px-4 sm:text-sm"
               >
                 🛒 Giỏ hàng
@@ -278,30 +442,151 @@ export default function Home() {
           <div className="mb-6">
             <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">MUA SẮM</p>
             <h2 className="mt-2 text-2xl font-black text-[#302052] sm:text-3xl">Khám phá sản phẩm</h2>
-            <p className="mt-2 text-sm text-[#625D70]">Các nhóm sản phẩm giới thiệu trên Pi Market.</p>
+            <p className="mt-2 text-sm text-[#625D70]">
+              Sản phẩm thật chỉ xuất hiện sau khi được duyệt. Nếu danh mục chưa
+              có hàng, các thẻ bên dưới chỉ mang tính minh họa.
+            </p>
           </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {products.map((product) => (
-              <article
-                key={product.name}
-                className="overflow-hidden rounded-2xl border border-[#E5DFED] bg-white shadow-sm transition hover:-translate-y-1 hover:border-[#D9AD55] hover:shadow-lg"
+          {catalogState.status === "loading" && (
+            <p className="rounded-2xl border border-[#E5DFED] bg-white p-6 text-sm text-[#625D70]" aria-live="polite">
+              Đang tải sản phẩm…
+            </p>
+          )}
+          {catalogState.status === "error" && (
+            <div className="rounded-2xl border border-red-200 bg-white p-6" role="alert">
+              <p className="text-sm text-red-700">
+                Chưa thể tải danh mục sản phẩm. Vui lòng thử lại.
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadCatalog()}
+                className="mt-3 text-sm font-bold text-[#302052] underline"
               >
-                <div className="flex h-36 items-center justify-center bg-[#FFF0CC] text-6xl sm:h-44 sm:text-7xl">
-                  {product.icon}
+                Thử tải lại
+              </button>
+            </div>
+          )}
+          {cartMessage && (
+            <p className="mb-4 text-sm text-[#51436D]" aria-live="polite">
+              {cartMessage}
+            </p>
+          )}
+          {catalogState.status === "loaded" &&
+            (catalogState.products.length === 0 &&
+            catalogState.demoProducts.length > 0 ? (
+              <div>
+                <p className="mb-4 rounded-xl border border-[#E5DFED] bg-white p-4 text-sm leading-6 text-[#625D70]">
+                  Chưa có sản phẩm thật được duyệt. Các thẻ dưới đây chỉ để minh
+                  họa giao diện, không có giá bán, tồn kho hay chức năng mua hàng.
+                </p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {catalogState.demoProducts.map((product) => (
+                    <article
+                      key={product.id}
+                      className="overflow-hidden rounded-2xl border border-dashed border-[#CFC4DE] bg-white"
+                    >
+                      <div className="flex h-36 items-center justify-center bg-[#EEE8F6] text-6xl">
+                        {product.icon}
+                      </div>
+                      <div className="p-4 sm:p-5">
+                        <span className="inline-block rounded-full bg-[#EEE8F6] px-3 py-1 text-[10px] font-extrabold text-[#51436D] sm:text-xs">
+                          Minh họa · {product.category_name}
+                        </span>
+                        <h3 className="mt-3 text-base font-extrabold leading-6 text-[#302052]">
+                          {product.product_name}
+                        </h3>
+                        <p className="mt-2 text-sm leading-6 text-[#625D70]">
+                          {product.description}
+                        </p>
+                        <p className="mt-4 border-t border-[#E5DFED] pt-3 text-xs font-bold text-[#777184]">
+                          Không bán · Không thêm giỏ hàng
+                        </p>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-                <div className="p-4 sm:p-5">
-                  <span className="inline-block rounded-full bg-[#EEE8F6] px-3 py-1 text-[10px] font-extrabold text-[#302052] sm:text-xs">
-                    {product.category}
-                  </span>
-                  <h3 className="mt-3 text-base font-extrabold leading-6 text-[#302052]">{product.name}</h3>
-                  <p className="mt-2 text-sm leading-6 text-[#625D70]">{product.description}</p>
-                  <p className="mt-4 border-t border-[#E5DFED] pt-3 text-xs leading-5 text-[#777184]">
-                    Sản phẩm minh họa – chưa phải dữ liệu đăng bán thực tế.
-                  </p>
-                </div>
-              </article>
+              </div>
+            ) : catalogState.products.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#CFC4DE] bg-white p-8 text-center">
+                <p className="text-sm text-[#625D70]">
+                  Chưa có sản phẩm đăng bán hoặc nội dung minh họa đang được
+                  tắt.
+                </p>
+                <a
+                  href="/account/seller/register"
+                  className="mt-5 inline-flex rounded-full bg-[#302052] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#46316D]"
+                >
+                  Tìm hiểu đăng ký bán hàng
+                </a>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {catalogState.products.map((product) => (
+                  <article
+                    key={product.id}
+                    className="overflow-hidden rounded-2xl border border-[#E5DFED] bg-white shadow-sm"
+                  >
+                    <div className="flex h-36 items-center justify-center bg-[#EEE8F6] text-5xl text-[#60468E]">
+                      ◇
+                    </div>
+                    <div className="p-4 sm:p-5">
+                      <span className="inline-block rounded-full bg-[#EEE8F6] px-3 py-1 text-[10px] font-extrabold text-[#302052] sm:text-xs">
+                        {product.category_name ?? "Sản phẩm"}
+                      </span>
+                      <h3 className="mt-3 text-base font-extrabold leading-6 text-[#302052]">
+                        {product.product_name}
+                      </h3>
+                      {product.short_description && (
+                        <p className="mt-2 text-sm leading-6 text-[#625D70]">
+                          {product.short_description}
+                        </p>
+                      )}
+                      {catalogState.pricing.displayMode !== "PI" && (
+                        <p className="mt-3 font-extrabold text-[#8C641F]">
+                          {formatPrice(product.price_vnd)}
+                        </p>
+                      )}
+                      {catalogState.pricing.displayMode !== "VND" && (
+                        <div className="mt-2 space-y-1 text-sm font-bold text-[#302052]">
+                          {(product.pi_pricing_mode === "market_reference" ||
+                            product.pi_pricing_mode === "both") &&
+                            (product.price_pi_market ? (
+                              <p>
+                                Pi tham chiếu: {product.price_pi_market} Pi
+                              </p>
+                            ) : (
+                              <p className="text-xs font-medium text-[#777184]">
+                                Giá Pi tham chiếu hiện chưa khả dụng.
+                              </p>
+                            ))}
+                          {(product.pi_pricing_mode === "seller_fixed" ||
+                            product.pi_pricing_mode === "both") &&
+                            product.seller_fixed_price_pi && (
+                              <p>
+                                Pi người bán đề xuất:{" "}
+                                {product.seller_fixed_price_pi} Pi
+                              </p>
+                            )}
+                        </div>
+                      )}
+                      <p className="mt-2 border-t border-[#E5DFED] pt-3 text-xs text-[#777184]">
+                        Gian hàng: {product.shop_name}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={addingProductId !== null}
+                        onClick={() => void handleAddToCart(product.id)}
+                        className="mt-4 w-full rounded-full bg-[#302052] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#46316D] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {addingProductId === product.id
+                          ? "Đang thêm…"
+                          : "Thêm vào giỏ"}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
             ))}
-          </div>
         </section>
 
         {/* Cửa hàng */}
@@ -499,6 +784,12 @@ export default function Home() {
               Khu vực tiếp nhận câu hỏi, yêu cầu hỗ trợ và phản hồi của thành viên Pi Market Cộng Đồng.
             </p>
             <p className="mt-4 text-xs font-bold text-[#FFF0CC]">Phân hệ hỗ trợ đang trong lộ trình phát triển.</p>
+            <a
+              href="/ai"
+              className="mt-5 inline-flex rounded-full border border-white/50 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/10"
+            >
+              Xem trạng thái Trợ lý AI
+            </a>
           </div>
         </section>
 
@@ -630,7 +921,7 @@ export default function Home() {
                 <li><a href="#san-pham" className="hover:text-[#FFF0CC]">Sản phẩm</a></li>
                 <li><a href="#danh-muc" className="hover:text-[#FFF0CC]">Danh mục</a></li>
                 <li><a href="#cua-hang" className="hover:text-[#FFF0CC]">Cửa hàng</a></li>
-                <li><a href="#gio-hang" className="hover:text-[#FFF0CC]">Giỏ hàng</a></li>
+                <li><a href="/cart" className="hover:text-[#FFF0CC]">Giỏ hàng</a></li>
               </ul>
             </div>
 
@@ -678,7 +969,7 @@ export default function Home() {
               { icon: "⌂", label: "Trang chủ", href: "#trang-chu" },
               { icon: "▦", label: "Danh mục", href: "#danh-muc" },
               { icon: "🛍️", label: "Sản phẩm", href: "#san-pham" },
-              { icon: "🛒", label: "Giỏ hàng", href: "#gio-hang" },
+              { icon: "🛒", label: "Giỏ hàng", href: "/cart" },
               { icon: "👤", label: "Tài khoản", href: "/account" },
             ].map((item, index) => (
               <a

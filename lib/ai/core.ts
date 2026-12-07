@@ -2,7 +2,10 @@
 import { getAssistantConfig } from "./assistant-config";
 import { canUseAssistant } from "./access-control";
 import { validateAIRequest } from "./guard";
-import { getAIServerConfig, isAIEnabledOnServer } from "./server-config";
+import {
+    getAIServerConfig,
+    isAIEnabledOnServer,
+} from "./server-config";
 import { checkAIUsageLimit } from "./usage-control";
 
 import type {
@@ -138,6 +141,7 @@ export async function runAICore(
             usage: result.usage,
         };
     } catch {
+        console.error("AI provider generation failed.");
         return {
             success: false,
             message: "AI hiện chưa thể xử lý yêu cầu. Vui lòng thử lại sau.",

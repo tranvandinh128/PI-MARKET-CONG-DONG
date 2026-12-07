@@ -22,13 +22,32 @@ export function canUseAssistant(
     context: AIUserContext,
     assistantType: AIAssistantType,
 ): AIAccessCheckResult {
+    if (
+        !context ||
+        !(
+            assistantType === "user" ||
+            assistantType === "seller" ||
+            assistantType === "admin"
+        ) ||
+        context.assistantType !== assistantType ||
+        typeof context.userId !== "string" ||
+        context.userId.trim().length === 0 ||
+        !Array.isArray(context.permissions) ||
+        !context.permissions.every(
+            (permission) => typeof permission === "string",
+        )
+    ) {
+        return {
+            allowed: false,
+            code: "INVALID_AI_CONTEXT",
+            message: "Ngữ cảnh trợ lý AI không hợp lệ.",
+        };
+    }
+
     const requiredPermission =
         ASSISTANT_PERMISSION_MAP[assistantType];
 
-    if (
-        context.permissions.includes("ai:*") ||
-        context.permissions.includes(requiredPermission)
-    ) {
+    if (context.permissions.includes(requiredPermission)) {
         return {
             allowed: true,
             code: "ACCESS_GRANTED",

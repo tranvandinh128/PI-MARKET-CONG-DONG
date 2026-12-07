@@ -143,6 +143,9 @@ export interface AIHubTask {
   createdBy: AIHubActor;
   assignedAgentId?: string;
   assignedProviderId?: string;
+  requiredCapabilities?: string[];
+  preferredAgentId?: string;
+  preferredProviderId?: string;
 
   input: AIHubTaskInput;
   output?: AIHubTaskOutput;
@@ -472,6 +475,7 @@ export interface AIHubTaskCreateRequest {
   description: string;
 
   type: AIHubTaskType;
+  createdBy: AIHubActor;
   priority?: AIHubPriority;
 
   input?: AIHubTaskInput;
@@ -496,6 +500,7 @@ export interface AIHubTaskUpdateRequest {
 
   assignedAgentId?: string;
   assignedProviderId?: string;
+  retryCount?: number;
 
   output?: AIHubTaskOutput;
 

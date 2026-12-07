@@ -1,5 +1,6 @@
 
 import type { AIProviderName } from "./provider-factory";
+import { isAIProviderConfigured } from "./provider-factory";
 
 /**
  * Cấu hình AI phía máy chủ.
@@ -42,6 +43,22 @@ export interface AIServerConfig {
     temperature: number;
 }
 
+function readProvider(value: string | undefined): AIProviderName {
+    const configured = value?.trim().toLowerCase();
+    const allowedProviders: readonly AIProviderName[] = [
+        "openai",
+        "dola",
+        "anthropic",
+        "google",
+        "custom",
+        "none",
+    ];
+
+    return allowedProviders.find(
+        (provider) => provider === configured,
+    ) ?? "none";
+}
+
 export function getAIServerConfig(): AIServerConfig {
     return {
         enabled: readBoolean(
@@ -49,9 +66,7 @@ export function getAIServerConfig(): AIServerConfig {
             false,
         ),
 
-        provider: (
-            process.env.AI_PROVIDER?.trim().toLowerCase()
-        ) as AIProviderName || "none",
+        provider: readProvider(process.env.AI_PROVIDER),
 
         maxRequestLength: readInteger(
             process.env.AI_MAX_REQUEST_LENGTH,
@@ -81,6 +96,7 @@ export function isAIEnabledOnServer(): boolean {
 
     return (
         config.enabled &&
-        config.provider !== "none"
+        config.provider !== "none" &&
+        isAIProviderConfigured()
     );
 }

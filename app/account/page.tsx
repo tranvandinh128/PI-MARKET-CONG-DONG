@@ -330,13 +330,51 @@ export default function AccountPage() {
                                     Đăng ký bán hàng
                                 </h2>
                                 <p className="mt-2 text-sm leading-6 text-[#625D70]">
-                                    Lối vào đăng ký người bán sẽ được mở khi quy trình hồ sơ
-                                    và xét duyệt được triển khai.
+                                    Gửi thông tin cơ bản để tạo hồ sơ người bán. Hồ sơ sẽ ở
+                                    trạng thái chờ tiếp nhận và chưa cấp quyền bán hàng.
                                 </p>
-                                <span className="mt-4 inline-flex rounded-full bg-[#EEE8F6] px-3 py-1.5 text-xs font-bold text-[#51436D]">
-                                    Chưa khả dụng
-                                </span>
+                                <a
+                                    href="/account/seller/register"
+                                    className="mt-4 inline-flex rounded-full bg-[#302052] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#46316D]"
+                                >
+                                    Mở hồ sơ đăng ký
+                                </a>
                             </article>
+
+                            {accountState.user.roles.includes("seller") && (
+                                <article className="rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm">
+                                    <h2 className="font-extrabold text-[#302052]">
+                                        Hồ sơ gian hàng
+                                    </h2>
+                                    <p className="mt-2 text-sm leading-6 text-[#625D70]">
+                                        Cập nhật tên và mô tả công khai của gian hàng.
+                                    </p>
+                                    <a
+                                        href="/account/seller/shop"
+                                        className="mt-4 inline-flex rounded-full border border-[#DED4EC] px-5 py-2.5 text-sm font-bold text-[#302052] transition hover:bg-[#F7F4FA]"
+                                    >
+                                        Quản lý gian hàng
+                                    </a>
+                                </article>
+                            )}
+
+                            {accountState.user.roles.includes("seller") && (
+                                <article className="rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm">
+                                    <h2 className="font-extrabold text-[#302052]">
+                                        Quản lý sản phẩm
+                                    </h2>
+                                    <p className="mt-2 text-sm leading-6 text-[#625D70]">
+                                        Tạo và xem sản phẩm nháp thuộc gian hàng của bạn.
+                                        Sản phẩm chưa được đăng bán công khai.
+                                    </p>
+                                    <a
+                                        href="/account/seller/products"
+                                        className="mt-4 inline-flex rounded-full bg-[#302052] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#46316D]"
+                                    >
+                                        Mở sản phẩm
+                                    </a>
+                                </article>
+                            )}
 
                             {accountState.user.roles.some(
                                 (role) => role === "admin" || role === "super_admin",
@@ -346,10 +384,33 @@ export default function AccountPage() {
                                         Lối vào quản trị
                                     </h2>
                                     <p className="mt-2 text-sm leading-6 text-[#625D70]">
-                                        Vai trò được đọc từ máy chủ. Khu vực quản trị chưa
-                                        khả dụng cho tới khi có route và kiểm tra quyền phía
-                                        máy chủ ở giai đoạn G2.
+                                        Các thao tác quản trị được xác minh lại
+                                        phía máy chủ trước khi thực hiện.
                                     </p>
+                                    {accountState.user.roles.includes(
+                                        "super_admin",
+                                    ) && (
+                                        <div className="mt-4 flex flex-wrap gap-3">
+                                            <a
+                                                href="/admin/pricing"
+                                                className="rounded-full bg-[#302052] px-5 py-2.5 text-sm font-bold text-white"
+                                            >
+                                                Cấu hình giá Pi
+                                            </a>
+                                            <a
+                                                href="/admin/products/reviews"
+                                                className="rounded-full border border-[#DED4EC] px-5 py-2.5 text-sm font-bold text-[#302052]"
+                                            >
+                                                Duyệt sản phẩm
+                                            </a>
+                                            <a
+                                                href="/admin/catalog-demos"
+                                                className="rounded-full border border-[#DED4EC] px-5 py-2.5 text-sm font-bold text-[#302052]"
+                                            >
+                                                Sản phẩm minh họa
+                                            </a>
+                                        </div>
+                                    )}
                                     <span className="mt-4 inline-flex rounded-full bg-[#EEE8F6] px-3 py-1.5 text-xs font-bold text-[#51436D]">
                                         Chưa khả dụng
                                     </span>

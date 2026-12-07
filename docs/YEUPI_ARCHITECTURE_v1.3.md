@@ -425,16 +425,21 @@ tác vụ biên tập.
 5.  Quản trị viên kiểm tra, chỉnh sửa và xác minh thông tin.
 6.  Chọn chuyên mục, ảnh và trạng thái.
 7.  Xem trước.
-8.  Lưu bản nháp hoặc xuất bản nếu có quyền.
+8.  Lưu bản nháp; nội dung quản trị chỉ được xuất bản sau quyết định
+    cuối cùng của Super Admin.
 
-AI không tự xuất bản nội dung nếu chưa có người có thẩm quyền xác nhận.
-Tin tức về giá, chính sách, pháp lý hoặc thông tin bên ngoài phải có
-nguồn và thời điểm kiểm chứng; AI không được bịa sự kiện hoặc số liệu.
+AI không tự xuất bản nội dung. Admin có thể soạn, kiểm tra và đề xuất;
+Super Admin giữ quyết định cuối cùng đối với nội dung quản trị và hành
+động có ảnh hưởng hệ thống. Tin tức về giá, chính sách, pháp lý hoặc
+thông tin bên ngoài phải có nguồn và thời điểm kiểm chứng; AI không được
+bịa sự kiện hoặc số liệu.
 
 ### 12.4. Quyền sử dụng
 
--   Super Admin: toàn quyền.
--   Admin nội dung: dùng AI và đăng trong phạm vi được giao.
+-   Super Admin: quyết định/phê duyệt cuối cùng đối với nội dung quản trị
+    và hành động có ảnh hưởng hệ thống.
+-   Admin nội dung: dùng AI để soạn, rà soát và đề xuất trong phạm vi
+    được giao; không thay thế quyết định cuối của Super Admin.
 -   Admin khác: chỉ sử dụng nếu được cấp capability phù hợp.
 -   Seller: sử dụng Trợ lý AI bán hàng riêng; không có quyền đăng tin hệ
     thống.
@@ -449,8 +454,10 @@ thông tin sản phẩm từ nguồn được phép và nêu nguồn. - Đề xu
 giá tham khảo và hình ảnh. - Tạo bản nháp sản phẩm. - Người bán kiểm
 tra, sửa và xác nhận trước khi đăng.
 
-AI không tự đăng sản phẩm, tự thay đổi giá hoặc thực hiện hành động tác
-động bên ngoài nếu chưa có xác nhận hợp lệ.
+AI chỉ tạo đề xuất/bản nháp. Người bán sở hữu gian hàng phải kiểm tra,
+chỉnh sửa và xác nhận trước khi đăng hoặc quyết định giá, tồn kho và các
+hành động bán hàng của mình. AI không tự đăng sản phẩm, tự thay đổi giá
+hoặc thực hiện hành động tác động bên ngoài.
 
 ## 14. AI Hub -- lớp điều phối AI dùng chung
 
@@ -537,6 +544,21 @@ Mô-đun đăng ký nhu cầu chỉ phục vụ sản phẩm thuộc phạm vi p
 phép; cần rà soát pháp lý, thu thập dữ liệu tối thiểu, phân quyền,
 retention, xóa/ẩn danh và nhật ký.
 
+G14 ưu tiên module đăng ký nhu cầu dịp Tết Nguyên Đán 2027. Phạm vi đã
+được người dùng rà soát legal/privacy: họ tên, số điện thoại/email, tỉnh,
+số lượng và thời gian dự kiến; không thu địa chỉ đường phố, không tạo đơn
+hàng hoặc thu tiền; chỉ Super Admin xem/tải dữ liệu định danh. Migration
+`0011_fireworks_demand_registration.sql` đã áp dụng lên remote theo hồ sơ
+triển khai trước; campaign giữ trạng thái `draft`, retention mặc định 30
+ngày sau khi đóng. Mã nguồn hiện có form/API, consent, yêu cầu xóa bằng
+token dùng một lần (chỉ lưu hash), audit khi xem/xuất, export CSV theo
+trang, purge theo lịch Worker và Cloudflare rate limit cho submission.
+Việc cập nhật campaign không đặt lại mốc `closed_at`; khi mở campaign phải
+có thời điểm đóng trong tương lai. Chưa xác minh rate-limit namespace
+unique/deploy hoặc runtime trên Cloudflare. Không nhận dữ liệu thật cho tới
+khi migration/triggers, binding và Worker được triển khai, kiểm tra; không
+bật campaign. Charity vẫn chưa được triển khai.
+
 ## 19. Kiến trúc kỹ thuật mục tiêu
 
 -   Frontend: Next.js/React hoặc runtime tương thích đã PoC.
@@ -608,7 +630,8 @@ trước khi thay đổi D1. Không tạo trùng bảng đã tồn tại.
 -   **G12:** AI Customer Support/Seller Connector.
 -   **G13:** Risk Monitor, immediate alert, acknowledgement.
 -   **G14:** AI Executive Assistant và báo cáo Email.
--   **G15:** cộng đồng, thiện nguyện và các mô-đun theo ưu tiên.
+-   **G15:** Support Operations theo ưu tiên hiện tại của tracker; community
+    và charity vẫn cần scope, chính sách và acceptance riêng.
 -   **G16:** security, test, controlled rollout.
 
 Mỗi giai đoạn có scope, test, acceptance gate và review. Không triển
@@ -665,6 +688,12 @@ Tách biệt code, migration, test và release.
 -   Phạm vi quyền từng nhóm Admin.
 -   Nhà cung cấp AI, model, ngân sách, quota và chính sách dữ liệu.
 -   Phạm vi MVP và thứ tự phát hành.
+-   G15 có mã nguồn case văn bản, quyền requester/Super Admin, audit,
+    retention purge, runtime intake mặc định tắt và giao diện quản trị có
+    lọc/phân trang/báo cáo theo trạng thái. Migration `0013` và Worker chưa
+    deploy; runtime chưa xác minh. Attachment, email/notification,
+    assignment theo vai trò, severity/SLA automation và AI chưa hoạt động.
+    AI chỉ hỗ trợ; quyết định cuối cùng thuộc người có thẩm quyền.
 
 ## 25. Quy tắc cập nhật tài liệu và thay đổi hệ thống
 
@@ -689,6 +718,9 @@ Tách biệt code, migration, test và release.
     Admin/Admin/Seller, đăng ký và duyệt người bán, cấu hình phí và tài
     khoản nhận tiền, tỷ giá Pi, nghĩa vụ thanh toán 10 ngày, lịch sử
     thanh toán hai phía, quản lý tin tức và Trợ lý AI quản trị.
+-   **G15 implementation update:** ưu tiên policy-gate foundation cho
+    Support Operations theo tracker; các tính năng vận hành vẫn disabled
+    cho tới khi policy, quyền và hạ tầng được duyệt, triển khai và kiểm thử.
 
 ------------------------------------------------------------------------
 

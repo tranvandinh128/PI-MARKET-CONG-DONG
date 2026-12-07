@@ -67,8 +67,28 @@ export function getDefaultAIUsageLimits(
  */
 export function checkAIUsageLimit(
     context: AIUserContext,
-    snapshot: AIUsageSnapshot,
+    snapshot: AIUsageSnapshot | null | undefined,
 ): AIUsageCheckResult {
+    if (
+        !context ||
+        !(
+            context.assistantType === "user" ||
+            context.assistantType === "seller" ||
+            context.assistantType === "admin"
+        ) ||
+        !snapshot ||
+        !Number.isSafeInteger(snapshot.requestsThisMinute) ||
+        snapshot.requestsThisMinute < 0 ||
+        !Number.isSafeInteger(snapshot.requestsToday) ||
+        snapshot.requestsToday < 0
+    ) {
+        return {
+            allowed: false,
+            code: "AI_USAGE_SNAPSHOT_INVALID",
+            message: "Không thể xác minh hạn mức sử dụng AI.",
+        };
+    }
+
     const limits = getDefaultAIUsageLimits(
         context.assistantType,
     );

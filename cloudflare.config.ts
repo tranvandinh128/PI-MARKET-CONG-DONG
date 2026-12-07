@@ -1,5 +1,10 @@
 
-import { bindings, defineConfig, defineWorker } from "cf/config";
+import {
+  bindings,
+  defineConfig,
+  defineWorker,
+  triggers,
+} from "cf/config";
 import { createWorkersResponseStoreServiceBindingConfig } from "@vinext/cloudflare/cache/config";
 
 const responseStore = await createWorkersResponseStoreServiceBindingConfig({
@@ -17,9 +22,12 @@ export default defineConfig({
   worker: defineWorker({
     ...responseStore.applicationWorker,
     name: "yeupi",
-    entrypoint: "vinext/server/fetch-handler",
+    entrypoint: "worker/index.ts",
     compatibilityDate: "2026-11-28",
     compatibilityFlags: ["nodejs_compat"],
+    triggers: [
+      triggers.scheduled({ schedule: "17 * * * *" }),
+    ],
     observability: {
       logs: {
         enabled: true,
@@ -45,6 +53,13 @@ export default defineConfig({
       YEUPI_DB: bindings.d1({
         name: "yeupi-db",
         id: "691d95b5-f880-4cd9-bf32-7884f684bb1c",
+      }),
+      YEUPI_REGISTRATION_LIMITER: bindings.rateLimit({
+        namespace: "1472083910",
+        simple: {
+          limit: 5,
+          period: 60,
+        },
       }),
     },
   }),

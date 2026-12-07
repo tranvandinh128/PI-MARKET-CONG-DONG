@@ -109,6 +109,22 @@ function calculateProviderScore(
 export function routeTask(
     request: AIHubRouteRequest
 ): AIHubRouteResult | undefined {
+    const registeredCapabilities = listCapabilities();
+    const requiredCapabilities = request.requiredCapabilities ?? [];
+    const allRequiredCapabilitiesAvailable =
+        requiredCapabilities.every((capabilityId) =>
+            registeredCapabilities.some(
+                (capability) =>
+                    capability.id === capabilityId &&
+                    capability.enabled &&
+                    capability.supportedTaskTypes.includes(request.taskType)
+            )
+        );
+
+    if (!allRequiredCapabilitiesAvailable) {
+        return undefined;
+    }
+
     const agents = listAgents().filter((agent) =>
         isAgentEligible(agent, request)
     );
@@ -145,7 +161,7 @@ export function routeTask(
         provider = selectedProvider;
     }
 
-    const matchedCapabilities = listCapabilities().filter(
+    const matchedCapabilities = registeredCapabilities.filter(
         (capability) =>
             capability.enabled &&
             capability.supportedTaskTypes.includes(request.taskType) &&

@@ -36,8 +36,44 @@ export async function dispatchTask(
         };
     }
 
+    if (
+        task.status !== "pending" &&
+        task.status !== "queued" &&
+        !(
+            task.status === "review" &&
+            task.approvalStatus === "approved"
+        )
+    ) {
+        return {
+            success: false,
+            taskId,
+            message: "Task is not eligible for dispatch.",
+            dispatchedAt: new Date().toISOString(),
+        };
+    }
+
+    if (
+        task.requiresApproval &&
+        task.approvalStatus !== "approved"
+    ) {
+        updateTask(taskId, {
+            status: "review",
+            approvalStatus: "pending",
+        });
+
+        return {
+            success: false,
+            taskId,
+            message: "Task requires human approval before dispatch.",
+            dispatchedAt: new Date().toISOString(),
+        };
+    }
+
     const route = routeTask({
         taskType: task.type,
+        requiredCapabilities: task.requiredCapabilities,
+        preferredAgentId: task.preferredAgentId,
+        preferredProviderId: task.preferredProviderId,
     });
 
     if (!route) {
