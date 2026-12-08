@@ -1,7 +1,6 @@
 
 import { env } from "cloudflare:workers";
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
-import { verifyStepUpPassword } from "@/lib/auth/step-up";
 import {
     decideSellerApplication,
     listPendingSellerApplications,
@@ -21,7 +20,11 @@ function jsonResponse(
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value)
+    );
 }
 
 async function authorizeSuperAdmin(
@@ -38,7 +41,8 @@ async function authorizeSuperAdmin(
                 response: jsonResponse(
                     {
                         success: false,
-                        message: "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
+                        message:
+                            "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
                         code: "UNAUTHENTICATED",
                     },
                     401,
@@ -51,7 +55,8 @@ async function authorizeSuperAdmin(
                 response: jsonResponse(
                     {
                         success: false,
-                        message: "Chỉ Super Admin được xét duyệt hồ sơ người bán.",
+                        message:
+                            "Chỉ Super Admin được xét duyệt hồ sơ người bán.",
                         code: "FORBIDDEN",
                     },
                     403,
@@ -61,7 +66,10 @@ async function authorizeSuperAdmin(
 
         return { userId: principal.userId };
     } catch (error) {
-        console.error("Seller application authorization failed:", error);
+        console.error(
+            "Seller application authorization failed:",
+            error,
+        );
 
         return {
             response: jsonResponse(
@@ -93,7 +101,10 @@ export async function GET(request: Request): Promise<Response> {
             applications,
         });
     } catch (error) {
-        console.error("Pending seller application query failed:", error);
+        console.error(
+            "Pending seller application query failed:",
+            error,
+        );
 
         return jsonResponse(
             {
@@ -131,9 +142,9 @@ export async function POST(request: Request): Promise<Response> {
     if (
         !isRecord(body) ||
         typeof body.applicationId !== "string" ||
-        (body.decision !== "approved" && body.decision !== "rejected") ||
-        typeof body.reviewNote !== "string" ||
-        typeof body.stepUpPassword !== "string"
+        (body.decision !== "approved" &&
+            body.decision !== "rejected") ||
+        typeof body.reviewNote !== "string"
     ) {
         return jsonResponse(
             {
@@ -142,35 +153,6 @@ export async function POST(request: Request): Promise<Response> {
                 code: "INVALID_INPUT",
             },
             400,
-        );
-    }
-
-    try {
-        await verifyStepUpPassword(
-            env.YEUPI_DB,
-            authorization.userId,
-            body.stepUpPassword,
-            request,
-        );
-    } catch (error) {
-        const limited =
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "step_up_rate_limited";
-
-        return jsonResponse(
-            {
-                success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Xác thực lại không thành công.",
-                code:
-                    error instanceof Error && "code" in error
-                        ? String(error.code).toUpperCase()
-                        : "STEP_UP_FAILED",
-            },
-            limited ? 429 : 403,
         );
     }
 
@@ -202,12 +184,16 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
-        console.error("Seller application decision failed:", error);
+        console.error(
+            "Seller application decision failed:",
+            error,
+        );
 
         return jsonResponse(
             {
                 success: false,
-                message: "Không thể ghi quyết định xét duyệt hồ sơ người bán.",
+                message:
+                    "Không thể ghi quyết định xét duyệt hồ sơ người bán.",
                 code: "SELLER_APPLICATION_REVIEW_FAILED",
             },
             500,

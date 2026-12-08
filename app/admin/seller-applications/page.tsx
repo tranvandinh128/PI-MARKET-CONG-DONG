@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -18,7 +19,7 @@ type SellerApplication = {
 type Decision = "approved" | "rejected";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null;
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isApplication(value: unknown): value is SellerApplication {
@@ -36,12 +37,19 @@ function isApplication(value: unknown): value is SellerApplication {
     );
 }
 
+function getApiMessage(data: unknown, fallback: string): string {
+    if (isRecord(data)) {
+        if (typeof data.message === "string") return data.message;
+        if (typeof data.error === "string") return data.error;
+    }
+
+    return fallback;
+}
+
 function formatDate(value: string): string {
     const date = new Date(value);
 
-    if (Number.isNaN(date.getTime())) {
-        return value;
-    }
+    if (Number.isNaN(date.getTime())) return value;
 
     return new Intl.DateTimeFormat("vi-VN", {
         dateStyle: "medium",
@@ -61,7 +69,6 @@ function businessTypeLabel(value: string): string {
 
 export default function SellerApplicationsPage() {
     const [applications, setApplications] = useState<SellerApplication[]>([]);
-    const [stepUpPassword, setStepUpPassword] = useState("");
     const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
     const [loading, setLoading] = useState(true);
     const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -81,12 +88,9 @@ export default function SellerApplicationsPage() {
             const data: unknown = await response.json();
 
             if (!response.ok) {
-                const message =
-                    isRecord(data) && typeof data.error === "string"
-                        ? data.error
-                        : "Không thể tải danh sách hồ sơ người bán.";
-
-                throw new Error(message);
+                throw new Error(
+                    getApiMessage(data, "Không thể tải danh sách hồ sơ người bán."),
+                );
             }
 
             if (!isRecord(data) || !Array.isArray(data.applications)) {
@@ -115,19 +119,14 @@ export default function SellerApplicationsPage() {
     ) {
         const note = (reviewNotes[applicationId] ?? "").trim();
 
-        if (!stepUpPassword.trim()) {
-            setError("Vui lòng nhập mật khẩu Super Admin để xác nhận.");
-            return;
-        }
-
         if (note.length < 10 || note.length > 2000) {
-            setError("Nội dung ghi chú phải có từ 10 đến 2.000 ký tự.");
+            setError("Nội dung xét duyệt phải có từ 10 đến 2.000 ký tự.");
             return;
         }
 
         const confirmed = window.confirm(
             decision === "approved"
-                ? "Anh xác nhận PHÊ DUYỆT hồ sơ đăng ký người bán này?"
+                ? "Anh xác nhận PHÊ DUYỆT hồ sơ đăng ký người bán này? Tài khoản sẽ được cấp quyền người bán."
                 : "Anh xác nhận TỪ CHỐI hồ sơ đăng ký người bán này?",
         );
 
@@ -147,25 +146,24 @@ export default function SellerApplicationsPage() {
                     applicationId,
                     decision,
                     reviewNote: note,
-                    stepUpPassword,
                 }),
             });
 
             const data: unknown = await response.json();
 
             if (!response.ok) {
-                const message =
-                    isRecord(data) && typeof data.error === "string"
-                        ? data.error
-                        : "Không thể xử lý hồ sơ.";
-
-                throw new Error(message);
+                throw new Error(
+                    getApiMessage(data, "Không thể xử lý hồ sơ."),
+                );
             }
 
             setSuccess(
-                decision === "approved"
-                    ? "Đã phê duyệt hồ sơ. Tài khoản đã được cấp quyền người bán."
-                    : "Đã từ chối hồ sơ đăng ký người bán.",
+                getApiMessage(
+                    data,
+                    decision === "approved"
+                        ? "Đã phê duyệt hồ sơ và cấp quyền người bán."
+                        : "Đã từ chối hồ sơ đăng ký người bán.",
+                ),
             );
 
             setReviewNotes((previous) => {
@@ -214,25 +212,15 @@ export default function SellerApplicationsPage() {
                     </button>
                 </div>
 
-                <section className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
-                    <h2 className="font-semibold text-amber-900">
-                        Xác thực Super Admin
+                <section className="mb-6 rounded-xl border border-green-200 bg-green-50 p-4">
+                    <h2 className="font-semibold text-green-900">
+                        Quyền xét duyệt Super Admin
                     </h2>
-
-                    <p className="mt-1 text-sm text-amber-800">
-                        Nhập mật khẩu tài khoản Super Admin để xác nhận thao tác xét duyệt.
+                    <p className="mt-1 text-sm text-green-800">
+                        Hệ thống sử dụng phiên đăng nhập Super Admin hiện tại.
+                        Không cần nhập lại mật khẩu. Mỗi thao tác phê duyệt
+                        hoặc từ chối đều phải xác nhận trước khi thực hiện.
                     </p>
-
-                    <div className="mt-3 max-w-md">
-                        <input
-                            type="password"
-                            value={stepUpPassword}
-                            onChange={(event) => setStepUpPassword(event.target.value)}
-                            autoComplete="current-password"
-                            placeholder="Mật khẩu Super Admin"
-                            className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100"
-                        />
-                    </div>
                 </section>
 
                 {error && (
@@ -281,6 +269,9 @@ export default function SellerApplicationsPage() {
                         {applications.map((application) => {
                             const note = reviewNotes[application.id] ?? "";
                             const isSubmitting = submittingId === application.id;
+                            const noteValid =
+                                note.trim().length >= 10 &&
+                                note.trim().length <= 2000;
 
                             return (
                                 <article
@@ -292,7 +283,6 @@ export default function SellerApplicationsPage() {
                                             <h3 className="text-lg font-bold text-slate-900">
                                                 {application.applicant_name}
                                             </h3>
-
                                             <p className="mt-1 text-xs text-slate-500">
                                                 Mã hồ sơ: {application.id}
                                             </p>
@@ -384,8 +374,13 @@ export default function SellerApplicationsPage() {
                                             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100"
                                         />
 
-                                        <div className="mt-1 text-right text-xs text-slate-400">
-                                            {note.length}/2000 ký tự
+                                        <div className="mt-1 flex justify-between text-xs text-slate-400">
+                                            <span>
+                                                {note.length > 0 && !noteValid
+                                                    ? "Cần nhập từ 10 đến 2.000 ký tự."
+                                                    : " "}
+                                            </span>
+                                            <span>{note.length}/2000 ký tự</span>
                                         </div>
 
                                         <div className="mt-4 flex flex-wrap justify-end gap-3">
@@ -394,14 +389,12 @@ export default function SellerApplicationsPage() {
                                                 onClick={() =>
                                                     void handleDecision(application.id, "rejected")
                                                 }
-                                                disabled={
-                                                    isSubmitting ||
-                                                    !stepUpPassword.trim() ||
-                                                    note.trim().length < 10
-                                                }
+                                                disabled={isSubmitting || !noteValid}
                                                 className="rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                                             >
-                                                {isSubmitting ? "Đang xử lý..." : "Từ chối hồ sơ"}
+                                                {isSubmitting
+                                                    ? "Đang xử lý..."
+                                                    : "Từ chối hồ sơ"}
                                             </button>
 
                                             <button
@@ -409,14 +402,12 @@ export default function SellerApplicationsPage() {
                                                 onClick={() =>
                                                     void handleDecision(application.id, "approved")
                                                 }
-                                                disabled={
-                                                    isSubmitting ||
-                                                    !stepUpPassword.trim() ||
-                                                    note.trim().length < 10
-                                                }
+                                                disabled={isSubmitting || !noteValid}
                                                 className="rounded-lg bg-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-800 disabled:cursor-not-allowed disabled:opacity-40"
                                             >
-                                                {isSubmitting ? "Đang xử lý..." : "Phê duyệt hồ sơ"}
+                                                {isSubmitting
+                                                    ? "Đang xử lý..."
+                                                    : "Phê duyệt hồ sơ"}
                                             </button>
                                         </div>
                                     </div>
