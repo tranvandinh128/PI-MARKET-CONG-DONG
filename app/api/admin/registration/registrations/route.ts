@@ -1,3 +1,4 @@
+
 import { env } from "cloudflare:workers";
 import { verifyStepUpPassword } from "@/lib/auth/step-up";
 import { listRegistrationRecords } from "@/lib/registration/demand-registration";
@@ -60,6 +61,7 @@ export async function POST(request: Request): Promise<Response> {
             error instanceof Error &&
             "code" in error &&
             error.code === "step_up_rate_limited";
+
         return registrationJsonResponse(
             {
                 success: false,
@@ -77,6 +79,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const format = body.format;
+
     try {
         const result = await listRegistrationRecords(
             env.YEUPI_DB,
@@ -116,9 +119,11 @@ export async function POST(request: Request): Promise<Response> {
                     record.created_at,
                 ]),
             ];
+
             const csv = rows
                 .map((row) => row.map(csvCell).join(","))
                 .join("\r\n");
+
             return new Response(`\uFEFF${csv}`, {
                 headers: {
                     "Cache-Control": "no-store",

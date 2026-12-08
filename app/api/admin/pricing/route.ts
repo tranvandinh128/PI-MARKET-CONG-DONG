@@ -1,7 +1,6 @@
 
 import { env } from "cloudflare:workers";
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
-import { verifyStepUpPassword } from "@/lib/auth/step-up";
 import { writeSecurityAudit } from "@/lib/auth/security-audit";
 import {
     getAdminPricingSettings,
@@ -148,60 +147,6 @@ function mapPricingError(error: unknown): Response {
     );
 }
 
-async function verifyAdminStepUp(
-    request: Request,
-    userId: string,
-    body: Record<string, unknown>,
-): Promise<Response | null> {
-    if (
-        typeof body.stepUpPassword !== "string" ||
-        body.stepUpPassword.length === 0
-    ) {
-        return jsonResponse(
-            {
-                success: false,
-                message:
-                    "Nhập lại mật khẩu để xác thực thao tác nhạy cảm.",
-                code: "STEP_UP_REQUIRED",
-            },
-            400,
-        );
-    }
-
-    try {
-        await verifyStepUpPassword(
-            env.YEUPI_DB,
-            userId,
-            body.stepUpPassword,
-            request,
-        );
-
-        return null;
-    } catch (error) {
-        const status =
-            error instanceof Error &&
-                "code" in error &&
-                error.code === "step_up_rate_limited"
-                ? 429
-                : 403;
-
-        return jsonResponse(
-            {
-                success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Xác thực lại không thành công.",
-                code:
-                    error instanceof Error && "code" in error
-                        ? String(error.code).toUpperCase()
-                        : "STEP_UP_FAILED",
-            },
-            status,
-        );
-    }
-}
-
 function parseUpdateInput(
     body: Record<string, unknown>,
 ): UpdatePricingInput | null {
@@ -291,14 +236,6 @@ export async function PUT(request: Request): Promise<Response> {
         );
     }
 
-    const stepUpFailure = await verifyAdminStepUp(
-        request,
-        authorization.userId,
-        body,
-    );
-
-    if (stepUpFailure) return stepUpFailure;
-
     try {
         const previousSettings = await getAdminPricingSettings(
             env.YEUPI_DB,
@@ -351,14 +288,6 @@ export async function POST(request: Request): Promise<Response> {
             400,
         );
     }
-
-    const stepUpFailure = await verifyAdminStepUp(
-        request,
-        authorization.userId,
-        body,
-    );
-
-    if (stepUpFailure) return stepUpFailure;
 
     try {
         const current = await getAdminPricingSettings(env.YEUPI_DB);

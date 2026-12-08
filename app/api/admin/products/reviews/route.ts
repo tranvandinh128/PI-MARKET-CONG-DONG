@@ -1,6 +1,6 @@
+
 import { env } from "cloudflare:workers";
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
-import { verifyStepUpPassword } from "@/lib/auth/step-up";
 import {
     decideProductReview,
     listPendingProductReviews,
@@ -31,6 +31,7 @@ async function authorizeSuperAdmin(
             env.YEUPI_DB,
             request,
         );
+
         if (!principal) {
             return {
                 response: jsonResponse(
@@ -43,6 +44,7 @@ async function authorizeSuperAdmin(
                 ),
             };
         }
+
         if (!principal.isSuperAdmin) {
             return {
                 response: jsonResponse(
@@ -55,9 +57,11 @@ async function authorizeSuperAdmin(
                 ),
             };
         }
+
         return { userId: principal.userId };
     } catch (error) {
         console.error("Product review authorization failed:", error);
+
         return {
             response: jsonResponse(
                 {
@@ -80,6 +84,7 @@ export async function GET(request: Request): Promise<Response> {
         return jsonResponse({ success: true, reviews });
     } catch (error) {
         console.error("Pending product review query failed:", error);
+
         return jsonResponse(
             {
                 success: false,
@@ -96,6 +101,7 @@ export async function POST(request: Request): Promise<Response> {
     if ("response" in authorization) return authorization.response;
 
     let body: unknown;
+
     try {
         body = await request.json();
     } catch {
@@ -113,8 +119,7 @@ export async function POST(request: Request): Promise<Response> {
         !isRecord(body) ||
         typeof body.submissionId !== "string" ||
         (body.decision !== "approved" && body.decision !== "rejected") ||
-        typeof body.reviewNote !== "string" ||
-        typeof body.stepUpPassword !== "string"
+        typeof body.reviewNote !== "string"
     ) {
         return jsonResponse(
             {
@@ -127,34 +132,6 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     try {
-        await verifyStepUpPassword(
-            env.YEUPI_DB,
-            authorization.userId,
-            body.stepUpPassword,
-            request,
-        );
-    } catch (error) {
-        const limited =
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "step_up_rate_limited";
-        return jsonResponse(
-            {
-                success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Xác thực lại không thành công.",
-                code:
-                    error instanceof Error && "code" in error
-                        ? String(error.code).toUpperCase()
-                        : "STEP_UP_FAILED",
-            },
-            limited ? 429 : 403,
-        );
-    }
-
-    try {
         await decideProductReview(
             env.YEUPI_DB,
             authorization.userId,
@@ -162,6 +139,7 @@ export async function POST(request: Request): Promise<Response> {
             body.decision,
             body.reviewNote,
         );
+
         return jsonResponse({ success: true });
     } catch (error) {
         if (error instanceof ProductReviewError) {
@@ -174,7 +152,9 @@ export async function POST(request: Request): Promise<Response> {
                 error.code === "invalid_input" ? 400 : 409,
             );
         }
+
         console.error("Product review decision failed:", error);
+
         return jsonResponse(
             {
                 success: false,

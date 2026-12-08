@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -90,7 +91,6 @@ export default function AdminContentPage() {
     const [selectedArticle, setSelectedArticle] = useState<Article | null>(null);
     const [revisions, setRevisions] = useState<ArticleRevision[]>([]);
     const [form, setForm] = useState<ArticleForm>(EMPTY_FORM);
-    const [stepUpPassword, setStepUpPassword] = useState("");
     const [isLoading, setIsLoading] = useState(true);
     const [isBusy, setIsBusy] = useState(false);
     const [errorMessage, setErrorMessage] = useState("");
@@ -192,12 +192,10 @@ export default function AdminContentPage() {
         setForm(EMPTY_FORM);
         setErrorMessage("");
         setNotice("");
-        setStepUpPassword("");
     }
 
     async function selectArticle(articleId: string) {
         setNotice("");
-        setStepUpPassword("");
         try {
             await loadArticle(articleId);
         } catch (error) {
@@ -281,6 +279,14 @@ export default function AdminContentPage() {
         action: "publish" | "archive",
     ) {
         if (!selectedArticle) return;
+
+        const confirmationMessage =
+            action === "publish"
+                ? "Anh có chắc chắn muốn xuất bản phiên bản nội dung hiện tại không?"
+                : "Anh có chắc chắn muốn lưu trữ nội dung này và ẩn khỏi trang công khai không?";
+
+        if (!window.confirm(confirmationMessage)) return;
+
         setIsBusy(true);
         setErrorMessage("");
         setNotice("");
@@ -289,8 +295,6 @@ export default function AdminContentPage() {
                 `/api/admin/content/${encodeURIComponent(selectedArticle.id)}/${action}`,
                 {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ stepUpPassword }),
                 },
             );
             const data: unknown = await response.json();
@@ -305,7 +309,6 @@ export default function AdminContentPage() {
                         : "Không thể hoàn tất thao tác CMS.",
                 );
             }
-            setStepUpPassword("");
             setNotice(
                 action === "publish"
                     ? "Super Admin đã xuất bản phiên bản hiện tại."
@@ -345,9 +348,10 @@ export default function AdminContentPage() {
                     </h1>
                     <p className="mt-2 max-w-3xl text-sm leading-6 text-white/85">
                         Nội dung được lưu dưới dạng văn bản thuần. Chỉ Super
-                        Admin được quản lý và xuất bản; xuất bản hoặc lưu trữ
-                        cần xác thực lại. Các bản đã xuất bản trước đó vẫn được
-                        giữ trong lịch sử phiên bản.
+                        Admin được quản lý và xuất bản; các thao tác xuất bản
+                        hoặc lưu trữ sử dụng phiên đăng nhập Super Admin hiện
+                        tại và có bước xác nhận trước khi thực hiện. Các bản đã
+                        xuất bản trước đó vẫn được giữ trong lịch sử phiên bản.
                     </p>
                 </header>
 
@@ -565,27 +569,11 @@ export default function AdminContentPage() {
                                             </li>
                                         ))}
                                     </ol>
-                                    <label className="mt-5 block text-sm font-bold text-[#302052]">
-                                        Mật khẩu xác thực lại
-                                        <input
-                                            type="password"
-                                            autoComplete="current-password"
-                                            value={stepUpPassword}
-                                            onChange={(event) =>
-                                                setStepUpPassword(
-                                                    event.target.value,
-                                                )
-                                            }
-                                            maxLength={128}
-                                            className="mt-1 w-full rounded-xl border border-[#D8D1E2] px-3 py-2 font-normal text-[#292238] outline-none focus:border-[#60468E]"
-                                        />
-                                    </label>
                                     <div className="mt-4 flex flex-wrap gap-3">
                                         <button
                                             type="button"
                                             disabled={
                                                 isBusy ||
-                                                !stepUpPassword ||
                                                 selectedArticle.status ===
                                                     "archived"
                                             }
@@ -600,7 +588,6 @@ export default function AdminContentPage() {
                                             type="button"
                                             disabled={
                                                 isBusy ||
-                                                !stepUpPassword ||
                                                 selectedArticle.status ===
                                                     "archived"
                                             }

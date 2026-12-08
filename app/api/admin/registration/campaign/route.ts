@@ -1,5 +1,5 @@
+
 import { env } from "cloudflare:workers";
-import { verifyStepUpPassword } from "@/lib/auth/step-up";
 import {
     getRegistrationCampaign,
     RegistrationError,
@@ -18,7 +18,6 @@ function isCampaignUpdate(
     opensAt: string | null;
     closesAt: string | null;
     retentionDays: number;
-    stepUpPassword: string;
 } {
     return (
         (value.status === "draft" ||
@@ -26,10 +25,7 @@ function isCampaignUpdate(
             value.status === "closed") &&
         (typeof value.opensAt === "string" || value.opensAt === null) &&
         (typeof value.closesAt === "string" || value.closesAt === null) &&
-        typeof value.retentionDays === "number" &&
-        typeof value.stepUpPassword === "string" &&
-        value.stepUpPassword.length >= 1 &&
-        value.stepUpPassword.length <= 128
+        typeof value.retentionDays === "number"
     );
 }
 
@@ -86,38 +82,15 @@ export async function PUT(request: Request): Promise<Response> {
     }
 
     try {
-        await verifyStepUpPassword(
-            env.YEUPI_DB,
-            authorization.principal.userId,
-            body.stepUpPassword,
-            request,
-        );
-    } catch (error) {
-        const limited =
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "step_up_rate_limited";
-        return registrationJsonResponse(
-            {
-                success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Xác thực lại không thành công.",
-                code:
-                    error instanceof Error && "code" in error
-                        ? String(error.code).toUpperCase()
-                        : "STEP_UP_FAILED",
-            },
-            limited ? 429 : 403,
-        );
-    }
-
-    try {
         const campaign = await updateRegistrationCampaign(
             env.YEUPI_DB,
             authorization.principal.userId,
-            body,
+            {
+                status: body.status,
+                opensAt: body.opensAt,
+                closesAt: body.closesAt,
+                retentionDays: body.retentionDays,
+            },
         );
         return registrationJsonResponse({ success: true, campaign });
     } catch (error) {

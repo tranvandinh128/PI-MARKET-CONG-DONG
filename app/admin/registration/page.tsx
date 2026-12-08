@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -112,6 +113,7 @@ export default function AdminRegistrationPage() {
                 { cache: "no-store" },
             );
             const data: unknown = await response.json();
+
             if (
                 !response.ok ||
                 !isRecord(data) ||
@@ -124,6 +126,7 @@ export default function AdminRegistrationPage() {
                         : "Không thể tải chiến dịch.",
                 );
             }
+
             setCampaign(data.campaign);
             setForm(formFromCampaign(data.campaign));
         } catch (error) {
@@ -146,6 +149,7 @@ export default function AdminRegistrationPage() {
         setIsSaving(true);
         setErrorMessage("");
         setNotice("");
+
         try {
             const response = await fetch(
                 "/api/admin/registration/campaign",
@@ -161,11 +165,12 @@ export default function AdminRegistrationPage() {
                             ? new Date(form.closesAt).toISOString()
                             : null,
                         retentionDays: Number(form.retentionDays),
-                        stepUpPassword,
                     }),
                 },
             );
+
             const data: unknown = await response.json();
+
             if (
                 !response.ok ||
                 !isRecord(data) ||
@@ -178,9 +183,9 @@ export default function AdminRegistrationPage() {
                         : "Không thể cập nhật chiến dịch.",
                 );
             }
+
             setCampaign(data.campaign);
             setForm(formFromCampaign(data.campaign));
-            setStepUpPassword("");
             setNotice("Đã lưu cấu hình chiến dịch.");
         } catch (error) {
             setErrorMessage(
@@ -196,6 +201,7 @@ export default function AdminRegistrationPage() {
     async function loadRecords(nextOffset = 0) {
         setErrorMessage("");
         setNotice("");
+
         try {
             const response = await fetch(
                 "/api/admin/registration/registrations",
@@ -210,7 +216,9 @@ export default function AdminRegistrationPage() {
                     }),
                 },
             );
+
             const data: unknown = await response.json();
+
             if (
                 !response.ok ||
                 !isRecord(data) ||
@@ -225,6 +233,7 @@ export default function AdminRegistrationPage() {
                         : "Không thể tải dữ liệu đăng ký.",
                 );
             }
+
             setRecords(data.records);
             setTotal(data.total);
             setOffset(nextOffset);
@@ -241,6 +250,7 @@ export default function AdminRegistrationPage() {
     async function exportRecords() {
         setErrorMessage("");
         setNotice("");
+
         try {
             const response = await fetch(
                 "/api/admin/registration/registrations",
@@ -255,6 +265,7 @@ export default function AdminRegistrationPage() {
                     }),
                 },
             );
+
             if (!response.ok) {
                 const data: unknown = await response.json();
                 throw new Error(
@@ -263,6 +274,7 @@ export default function AdminRegistrationPage() {
                         : "Không thể xuất dữ liệu đăng ký.",
                 );
             }
+
             const blob = await response.blob();
             const objectUrl = URL.createObjectURL(blob);
             const link = document.createElement("a");
@@ -290,6 +302,7 @@ export default function AdminRegistrationPage() {
                 >
                     ← Trang chủ
                 </a>
+
                 <header className="mt-6 rounded-3xl bg-gradient-to-br from-[#24163D] via-[#302052] to-[#60468E] p-6 text-white shadow-xl sm:p-9">
                     <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#FFF0CC]">
                         KHU VỰC SUPER ADMIN
@@ -312,6 +325,7 @@ export default function AdminRegistrationPage() {
                         {errorMessage}
                     </p>
                 )}
+
                 {notice && (
                     <p
                         className="mt-5 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800"
@@ -326,6 +340,7 @@ export default function AdminRegistrationPage() {
                         Đang tải chiến dịch…
                     </p>
                 )}
+
                 {!isLoading && campaign && (
                     <>
                         <form
@@ -341,6 +356,7 @@ export default function AdminRegistrationPage() {
                                     <strong>{campaign.status}</strong>
                                 </p>
                             </div>
+
                             <label className="block text-sm font-bold">
                                 Trạng thái chiến dịch
                                 <select
@@ -359,6 +375,7 @@ export default function AdminRegistrationPage() {
                                     <option value="closed">Đóng</option>
                                 </select>
                             </label>
+
                             <div className="grid gap-4 sm:grid-cols-3">
                                 <label className="text-sm font-bold">
                                     Thời điểm mở
@@ -374,6 +391,7 @@ export default function AdminRegistrationPage() {
                                         className="mt-1 w-full rounded-lg border border-[#D8D1E2] px-3 py-2 font-normal"
                                     />
                                 </label>
+
                                 <label className="text-sm font-bold">
                                     Thời điểm đóng
                                     <input
@@ -388,6 +406,7 @@ export default function AdminRegistrationPage() {
                                         className="mt-1 w-full rounded-lg border border-[#D8D1E2] px-3 py-2 font-normal"
                                     />
                                 </label>
+
                                 <label className="text-sm font-bold">
                                     Lưu sau khi đóng (ngày)
                                     <input
@@ -406,20 +425,7 @@ export default function AdminRegistrationPage() {
                                     />
                                 </label>
                             </div>
-                            <label className="block max-w-md text-sm font-bold">
-                                Mật khẩu xác thực lại
-                                <input
-                                    type="password"
-                                    value={stepUpPassword}
-                                    onChange={(event) =>
-                                        setStepUpPassword(event.target.value)
-                                    }
-                                    autoComplete="current-password"
-                                    maxLength={128}
-                                    required
-                                    className="mt-1 w-full rounded-lg border border-[#D8D1E2] px-3 py-2 font-normal"
-                                />
-                            </label>
+
                             <button
                                 type="submit"
                                 disabled={isSaving}
@@ -442,6 +448,7 @@ export default function AdminRegistrationPage() {
                                         hồ sơ mỗi trang.
                                     </p>
                                 </div>
+
                                 <label className="min-w-60 text-sm font-bold">
                                     Mật khẩu xác thực lại
                                     <input
@@ -457,6 +464,7 @@ export default function AdminRegistrationPage() {
                                         className="mt-1 w-full rounded-lg border border-[#D8D1E2] px-3 py-2 font-normal"
                                     />
                                 </label>
+
                                 <div className="flex flex-wrap gap-2">
                                     <button
                                         type="button"
@@ -474,6 +482,7 @@ export default function AdminRegistrationPage() {
                                     </button>
                                 </div>
                             </div>
+
                             <div className="mt-4 overflow-x-auto">
                                 <table className="min-w-full text-left text-sm">
                                     <thead className="bg-[#F7F4FA] text-[#302052]">
@@ -515,12 +524,14 @@ export default function AdminRegistrationPage() {
                                         ))}
                                     </tbody>
                                 </table>
+
                                 {records.length === 0 && (
                                     <p className="p-4 text-sm text-[#625D70]">
                                         Chưa có dữ liệu tải lên.
                                     </p>
                                 )}
                             </div>
+
                             <div className="mt-4 flex items-center justify-between">
                                 <button
                                     type="button"
@@ -534,6 +545,7 @@ export default function AdminRegistrationPage() {
                                 >
                                     Trang trước
                                 </button>
+
                                 <span className="text-xs text-[#625D70]">
                                     {total === 0
                                         ? "0 hồ sơ"
@@ -542,6 +554,7 @@ export default function AdminRegistrationPage() {
                                               total,
                                           )} / ${total}`}
                                 </span>
+
                                 <button
                                     type="button"
                                     disabled={offset + records.length >= total}
