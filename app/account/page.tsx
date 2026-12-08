@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -28,10 +29,10 @@ type AccountState =
     | { status: "anonymous" }
     | { status: "error"; message: string }
     | {
-          status: "authenticated";
-          user: AccountUser;
-          session: { expiresAt: string };
-      };
+        status: "authenticated";
+        user: AccountUser;
+        session: { expiresAt: string };
+    };
 
 function isAccountResponse(value: unknown): value is AccountResponse {
     if (typeof value !== "object" || value === null) return false;
@@ -387,36 +388,28 @@ export default function AccountPage() {
                                         Lối vào quản trị
                                     </h2>
                                     <p className="mt-2 text-sm leading-6 text-[#625D70]">
-                                        Các thao tác quản trị được xác minh lại
-                                        phía máy chủ trước khi thực hiện.
+                                        Trung tâm điều hành Pi Market Cộng Đồng.
+                                        Các chức năng quản trị chỉ dành cho tài khoản có
+                                        quyền tương ứng và được máy chủ xác minh trước khi truy cập.
                                     </p>
-                                    {accountState.user.roles.includes(
-                                        "super_admin",
-                                    ) && (
-                                        <div className="mt-4 flex flex-wrap gap-3">
+
+                                    {accountState.user.roles.includes("super_admin") && (
+                                        <div className="mt-5 rounded-2xl border border-[#E5DFED] bg-[#F7F4FA] p-5">
+                                            <p className="font-extrabold text-[#302052]">
+                                                Trung tâm điều hành Super Admin
+                                            </p>
+                                            <p className="mt-2 text-sm leading-6 text-[#625D70]">
+                                                Quản lý các phân hệ quản trị, xét duyệt hồ sơ
+                                                đăng ký người bán và giám sát hoạt động nền tảng.
+                                            </p>
                                             <a
-                                                href="/admin/pricing"
-                                                className="rounded-full bg-[#302052] px-5 py-2.5 text-sm font-bold text-white"
+                                                href="/admin"
+                                                className="mt-4 inline-flex rounded-full bg-[#302052] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#46316D]"
                                             >
-                                                Cấu hình giá Pi
-                                            </a>
-                                            <a
-                                                href="/admin/products/reviews"
-                                                className="rounded-full border border-[#DED4EC] px-5 py-2.5 text-sm font-bold text-[#302052]"
-                                            >
-                                                Duyệt sản phẩm
-                                            </a>
-                                            <a
-                                                href="/admin/catalog-demos"
-                                                className="rounded-full border border-[#DED4EC] px-5 py-2.5 text-sm font-bold text-[#302052]"
-                                            >
-                                                Sản phẩm minh họa
+                                                Vào trung tâm quản trị →
                                             </a>
                                         </div>
                                     )}
-                                    <span className="mt-4 inline-flex rounded-full bg-[#EEE8F6] px-3 py-1.5 text-xs font-bold text-[#51436D]">
-                                        Chưa khả dụng
-                                    </span>
                                 </article>
                             )}
                         </section>
