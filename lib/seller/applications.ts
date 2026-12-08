@@ -1,8 +1,11 @@
+
 export type SellerBusinessType =
     | "individual"
     | "household_business"
     | "company"
     | "cooperative";
+
+export type SellerApplicationDecision = "approved" | "rejected";
 
 export interface CreateSellerApplicationInput {
     applicantName: string;
@@ -20,6 +23,19 @@ export interface SellerApplicationSummary {
     submitted_at: string;
 }
 
+export interface PendingSellerApplication {
+    id: string;
+    user_id: string;
+    applicant_name: string;
+    phone: string;
+    email: string | null;
+    business_type: SellerBusinessType;
+    business_name: string | null;
+    application_status: "pending" | "under_review";
+    submitted_at: string;
+    applicant_display_name: string;
+}
+
 interface MutationResult {
     meta: {
         changes: number;
@@ -31,11 +47,17 @@ interface OpenApplicationRecord {
 }
 
 export class SellerApplicationError extends Error {
-    readonly code: "invalid_input" | "application_already_open";
+    readonly code:
+        | "invalid_input"
+        | "application_already_open"
+        | "not_pending";
 
     constructor(
         message: string,
-        code: "invalid_input" | "application_already_open",
+        code:
+            | "invalid_input"
+            | "application_already_open"
+            | "not_pending",
     ) {
         super(message);
         this.name = "SellerApplicationError";
@@ -187,4 +209,188 @@ export async function getOwnSellerApplications(
         .all<SellerApplicationSummary>();
 
     return result.results;
+}
+
+export async function listPendingSellerApplications(
+    db: D1Database,
+): Promise<PendingSellerApplication[]> {
+    const result = await db
+        .prepare(
+            `SELECT
+                a.id,
+                a.user_id,
+                a.applicant_name,
+                a.phone,
+                a.email,
+                a.business_type,
+                a.business_name,
+                a.application_status,
+                a.submitted_at,
+                u.display_name AS applicant_display_name
+             FROM seller_applications a
+             INNER JOIN users u ON u.id = a.user_id
+             WHERE a.application_status IN ('pending', 'under_review')
+             ORDER BY a.submitted_at ASC, a.id ASC
+             LIMIT 100`,
+        )
+        .all<PendingSellerApplication>();
+
+    return result.results;
+}
+
+export async function decideSellerApplication(
+    db: D1Database,
+    reviewerUserId: string,
+    applicationId: string,
+    decision: SellerApplicationDecision,
+    reviewNote: string,
+): Promise<void> {
+    const note = reviewNote.trim();
+
+    if (
+        typeof applicationId !== "string" ||
+        applicationId.length === 0 ||
+        applicationId.length > 128 ||
+        applicationId !== applicationId.trim() ||
+        (decision !== "approved" && decision !== "rejected") ||
+        note.length < 10 ||
+        note.length > 2000
+    ) {
+        throw new SellerApplicationError(
+            "Quyết định hoặc lý do xét duyệt không hợp lệ.",
+            "invalid_input",
+        );
+    }
+
+    const reviewedAt = new Date().toISOString();
+    const reviewId = crypto.randomUUID();
+    const userRoleId = crypto.randomUUID();
+    const reviewAction = decision;
+
+    const statements = [
+        db
+            .prepare(
+                `UPDATE seller_applications
+                 SET application_status = ?,
+                     reviewed_by = ?,
+                     reviewed_at = ?,
+                     rejection_reason = ?,
+                     updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?
+                   AND application_status IN ('pending', 'under_review')`,
+            )
+            .bind(
+                decision,
+                reviewerUserId,
+                reviewedAt,
+                decision === "rejected" ? note : null,
+                applicationId,
+            ),
+
+        db
+            .prepare(
+                `INSERT INTO seller_application_reviews (
+                    id,
+                    application_id,
+                    reviewer_user_id,
+                    action,
+                    review_note
+                )
+                SELECT ?, id, ?, ?, ?
+                FROM seller_applications
+                WHERE id = ?
+                  AND application_status = ?
+                  AND reviewed_by = ?
+                  AND reviewed_at = ?`,
+            )
+            .bind(
+                reviewId,
+                reviewerUserId,
+                reviewAction,
+                note,
+                applicationId,
+                decision,
+                reviewerUserId,
+                reviewedAt,
+            ),
+
+        ...(decision === "approved"
+            ? [
+                  db
+                      .prepare(
+                          `INSERT INTO user_roles (
+                              id,
+                              user_id,
+                              role_id,
+                              granted_by,
+                              granted_at,
+                              expires_at,
+                              status
+                          )
+                          SELECT
+                              ?,
+                              a.user_id,
+                              'role_seller',
+                              ?,
+                              CURRENT_TIMESTAMP,
+                              NULL,
+                              'active'
+                          FROM seller_applications a
+                          WHERE a.id = ?
+                            AND a.application_status = 'approved'
+                            AND a.reviewed_by = ?
+                            AND a.reviewed_at = ?
+                          ON CONFLICT(user_id, role_id)
+                          DO UPDATE SET
+                              granted_by = excluded.granted_by,
+                              granted_at = CURRENT_TIMESTAMP,
+                              expires_at = NULL,
+                              status = 'active'`,
+                      )
+                      .bind(
+                          userRoleId,
+                          reviewerUserId,
+                          applicationId,
+                          reviewerUserId,
+                          reviewedAt,
+                      ),
+              ]
+            : []),
+
+        db
+            .prepare(
+                `UPDATE user_roles
+                 SET status = 'revoked'
+                 WHERE user_id = (
+                     SELECT user_id
+                     FROM seller_applications
+                     WHERE id = ?
+                       AND application_status = ?
+                       AND reviewed_by = ?
+                       AND reviewed_at = ?
+                 )
+                   AND role_id = 'role_seller_pending'
+                   AND status = 'active'`,
+            )
+            .bind(
+                applicationId,
+                decision,
+                reviewerUserId,
+                reviewedAt,
+            ),
+    ];
+
+    const results = await db.batch(statements);
+
+    if (
+        results.length !== statements.length ||
+        results[0].meta.changes !== 1 ||
+        results[1].meta.changes !== 1 ||
+        (decision === "approved" && results[2].meta.changes !== 1)
+    ) {
+        throw new SellerApplicationError(
+            "Hồ sơ không còn chờ xét duyệt hoặc không tồn tại. Vui lòng tải lại danh sách.",
+            "not_pending",
+        );
+    }
 }

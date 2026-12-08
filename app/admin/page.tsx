@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -87,9 +88,10 @@ const modules: AdminModule[] = [
     },
     {
         title: "Người bán và gian hàng",
-        description: "Cần hoàn thiện danh sách, hồ sơ xét duyệt và điều khiển trạng thái gian hàng.",
-        state: "planned",
-        stateLabel: "Chưa triển khai đầy đủ",
+        description: "Xem hồ sơ đăng ký người bán đang chờ và ghi nhận quyết định phê duyệt hoặc từ chối.",
+        href: "/admin/seller-applications",
+        state: "ready",
+        stateLabel: "Đã có trang xét duyệt hồ sơ",
         group: "Quản trị nền tảng",
     },
     {
