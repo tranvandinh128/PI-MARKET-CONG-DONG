@@ -314,13 +314,13 @@ export const PERMISSION_REGISTRY = {
         availability: "locked",
     },
     "ai.admin.use": {
-        description: "Dùng AI Admin; chưa có API dựng quyền từ D1",
+        description: "Sử dụng AI Admin quản trị hệ thống",
         moduleCode: "ai",
-        scopeTypes: [],
+        scopeTypes: ["global"],
         riskLevel: "high",
         requiresStepUp: true,
-        audience: "admin",
-        availability: "locked",
+        audience: "super_admin",
+        availability: "enabled",
     },
 } as const satisfies Record<string, PermissionDefinition>;
 

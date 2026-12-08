@@ -1,38 +1,14 @@
 
+import { env } from "cloudflare:workers";
 import type { AIProviderName } from "./provider-factory";
 import { isAIProviderConfigured } from "./provider-factory";
 
-/**
- * Cấu hình AI phía máy chủ.
- *
- * AI mặc định bị tắt.
- * Chưa kết nối Provider và chưa phát sinh API request.
- */
-
-function readBoolean(
-    value: string | undefined,
-    defaultValue: boolean,
-): boolean {
-    if (!value) {
-        return defaultValue;
-    }
-
-    return value.trim().toLowerCase() === "true";
-}
-
-function readInteger(
-    value: string | undefined,
-    defaultValue: number,
-    min: number,
-    max: number,
-): number {
-    const parsed = Number(value);
-
-    if (!Number.isInteger(parsed)) {
-        return defaultValue;
-    }
-
-    return Math.min(max, Math.max(min, parsed));
+interface AIEnvironment {
+    AI_ENABLED?: string;
+    AI_PROVIDER?: string;
+    AI_MAX_REQUEST_LENGTH?: string;
+    AI_MAX_TOKENS?: string;
+    GEMINI_API_KEY?: string;
 }
 
 export interface AIServerConfig {
@@ -43,9 +19,41 @@ export interface AIServerConfig {
     temperature: number;
 }
 
-function readProvider(value: string | undefined): AIProviderName {
+function readBoolean(
+    value: string | undefined,
+    defaultValue: boolean,
+): boolean {
+    if (value === undefined || value.trim() === "") {
+        return defaultValue;
+    }
+
+    return ["true", "1", "yes", "on"].includes(
+        value.trim().toLowerCase(),
+    );
+}
+
+function readInteger(
+    value: string | undefined,
+    defaultValue: number,
+    min: number,
+    max: number,
+): number {
+    if (!value) return defaultValue;
+
+    const parsed = Number.parseInt(value, 10);
+
+    if (!Number.isFinite(parsed)) return defaultValue;
+
+    return Math.min(max, Math.max(min, parsed));
+}
+
+function readProvider(
+    value: string | undefined,
+): AIProviderName {
+    const runtimeEnv = env as unknown as AIEnvironment;
     const configured = value?.trim().toLowerCase();
-    const allowedProviders: readonly AIProviderName[] = [
+
+    const supported: AIProviderName[] = [
         "openai",
         "dola",
         "anthropic",
@@ -54,43 +62,42 @@ function readProvider(value: string | undefined): AIProviderName {
         "none",
     ];
 
-    return allowedProviders.find(
-        (provider) => provider === configured,
-    ) ?? "none";
+    if (configured && supported.includes(configured as AIProviderName)) {
+        return configured as AIProviderName;
+    }
+
+    return runtimeEnv.GEMINI_API_KEY?.trim()
+        ? "google"
+        : "none";
 }
 
+/**
+ * Cấu hình AI phía máy chủ.
+ * Mặc định ưu tiên Google Gemini.
+ * AI chỉ hoạt động khi AI_ENABLED được bật.
+ */
 export function getAIServerConfig(): AIServerConfig {
+    const runtimeEnv = env as unknown as AIEnvironment;
+
     return {
-        enabled: readBoolean(
-            process.env.AI_ENABLED,
-            false,
-        ),
-
-        provider: readProvider(process.env.AI_PROVIDER),
-
+        enabled: readBoolean(runtimeEnv.AI_ENABLED, false),
+        provider: readProvider(runtimeEnv.AI_PROVIDER),
         maxRequestLength: readInteger(
-            process.env.AI_MAX_REQUEST_LENGTH,
+            runtimeEnv.AI_MAX_REQUEST_LENGTH,
             12000,
             100,
             50000,
         ),
-
         maxTokens: readInteger(
-            process.env.AI_MAX_TOKENS,
+            runtimeEnv.AI_MAX_TOKENS,
             2048,
             128,
             8192,
         ),
-
         temperature: 0.7,
     };
 }
 
-/**
- * Chỉ cho phép AI hoạt động khi:
- * - AI được bật.
- * - Provider đã được nhận diện.
- */
 export function isAIEnabledOnServer(): boolean {
     const config = getAIServerConfig();
 

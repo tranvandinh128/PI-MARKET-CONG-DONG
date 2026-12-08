@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import AuthModal from "@/components/AuthModal";
+import BuyerCenter from "@/components/buyer/BuyerCenter";
 
 interface AccountUser {
     id: string;
@@ -69,7 +70,7 @@ function isAccountResponse(value: unknown): value is AccountResponse {
 }
 
 const roleLabels: Record<string, string> = {
-    customer: "Thành viên",
+    customer: "Người mua",
     seller_pending: "Người bán chờ duyệt",
     seller: "Người bán",
     admin: "Quản trị viên",
@@ -298,6 +299,8 @@ export default function AccountPage() {
                                 </div>
                             </div>
                         </section>
+
+                        <BuyerCenter />
 
                         <section className="mt-6 grid gap-4 md:grid-cols-2">
                             <article className="rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm">

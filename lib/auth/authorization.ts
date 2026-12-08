@@ -1,3 +1,4 @@
+
 import {
     getPermissionDefinition,
     isPermissionCode,
@@ -7,10 +8,16 @@ import {
     getSessionTokenFromCookie,
     hashToken,
 } from "@/lib/auth/security";
-import type { AuthorizationDatabase } from "@/lib/auth/governance-runtime";
+import {
+    hasValidStepUpSession,
+} from "@/lib/auth/step-up";
+import type {
+    AuthorizationDatabase,
+} from "@/lib/auth/governance-runtime";
 
 export interface AuthenticatedPrincipal {
     userId: string;
+    sessionId: string;
     roles: readonly string[];
     isAdmin: boolean;
     isSuperAdmin: boolean;
@@ -30,6 +37,7 @@ export class AuthorizationDeniedError extends Error {
 
 interface SessionRecord {
     user_id: string;
+    session_id: string;
 }
 
 interface UserRecord {
@@ -75,9 +83,12 @@ export async function getAuthenticatedPrincipal(
     }
 
     const tokenHash = await hashToken(sessionToken);
+
     const session = await db
         .prepare(
-            `SELECT s.user_id
+            `SELECT
+                s.id AS session_id,
+                s.user_id
              FROM user_sessions s
              INNER JOIN users u ON u.id = s.user_id
              WHERE s.session_token_hash = ?
@@ -97,13 +108,17 @@ export async function getAuthenticatedPrincipal(
     const [user, roleResult] = await Promise.all([
         db
             .prepare(
-                `SELECT status, email_verified, admin_grants_epoch
+                `SELECT
+                    status,
+                    email_verified,
+                    admin_grants_epoch
                  FROM users
                  WHERE id = ?
                  LIMIT 1`,
             )
             .bind(session.user_id)
             .first<UserRecord>(),
+
         db
             .prepare(
                 `SELECT r.role_code
@@ -128,7 +143,10 @@ export async function getAuthenticatedPrincipal(
         return null;
     }
 
-    const roles = roleResult.results.map((role) => role.role_code);
+    const roles = roleResult.results.map(
+        (role) => role.role_code,
+    );
+
     const isSuperAdmin =
         roles.includes("super_admin") &&
         (
@@ -162,8 +180,10 @@ export async function getAuthenticatedPrincipal(
                      WHERE ur.user_id = ?
                        AND r.role_code = 'admin'
                        AND ur.status = 'active'
-                       AND (ur.expires_at IS NULL
-                            OR julianday(ur.expires_at) > julianday('now'))
+                       AND (
+                           ur.expires_at IS NULL
+                           OR julianday(ur.expires_at) > julianday('now')
+                       )
                        AND g.status = 'active'
                        AND g.account_grant_epoch = ?
                        AND p.availability = 'enabled'
@@ -171,12 +191,16 @@ export async function getAuthenticatedPrincipal(
                        AND julianday(g.expires_at) > julianday('now')
                      LIMIT 1`,
                 )
-                .bind(session.user_id, user.admin_grants_epoch)
+                .bind(
+                    session.user_id,
+                    user.admin_grants_epoch,
+                )
                 .first()
         ) !== null;
 
     return {
         userId: session.user_id,
+        sessionId: session.session_id,
         roles,
         isAdmin,
         isSuperAdmin,
@@ -200,14 +224,20 @@ async function getMirroredPermission(
     const [catalog, scopeResult] = await Promise.all([
         db
             .prepare(
-                `SELECT description, module_code, risk_level,
-                        requires_step_up, audience, availability
+                `SELECT
+                    description,
+                    module_code,
+                    risk_level,
+                    requires_step_up,
+                    audience,
+                    availability
                  FROM permission_catalog
                  WHERE permission_code = ?
                  LIMIT 1`,
             )
             .bind(permissionCode)
             .first<CatalogRecord>(),
+
         db
             .prepare(
                 `SELECT scope_type
@@ -249,6 +279,7 @@ export async function hasPermission(
     scope: PermissionScope,
 ): Promise<boolean> {
     const definition = getPermissionDefinition(permissionCode);
+
     const hasRequiredRole =
         definition?.audience === "super_admin"
             ? principal.isSuperAdmin
@@ -258,7 +289,6 @@ export async function hasPermission(
         !hasRequiredRole ||
         !definition ||
         definition.availability !== "enabled" ||
-        definition.requiresStepUp ||
         !definition.scopeTypes.includes(scope.type)
     ) {
         return false;
@@ -268,8 +298,8 @@ export async function hasPermission(
         scope.type === "global"
             ? scope.id !== null
             : typeof scope.id !== "string" ||
-              scope.id.length === 0 ||
-              scope.id !== scope.id.trim()
+            scope.id.length === 0 ||
+            scope.id !== scope.id.trim()
     ) {
         return false;
     }
@@ -281,6 +311,23 @@ export async function hasPermission(
         ))
     ) {
         return false;
+    }
+
+    // Quyền yêu cầu Step-up phải có bằng chứng hợp lệ
+    // gắn với đúng tài khoản và phiên đăng nhập.
+    if (definition.requiresStepUp) {
+        if (
+            definition.audience !== "super_admin" ||
+            !principal.isSuperAdmin ||
+            !principal.sessionId ||
+            !(await hasValidStepUpSession(
+                db,
+                principal.userId,
+                principal.sessionId,
+            ))
+        ) {
+            return false;
+        }
     }
 
     if (definition.audience === "super_admin") {
@@ -305,6 +352,7 @@ export async function hasPermission(
     }
 
     const scopeKey = scope.type === "global" ? "*" : scope.id;
+
     const grant = await db
         .prepare(
             `SELECT 1
@@ -314,8 +362,10 @@ export async function hasPermission(
                 ON ur.user_id = u.id
                AND ur.role_id = 'role_admin'
                AND ur.status = 'active'
-               AND (ur.expires_at IS NULL
-                    OR julianday(ur.expires_at) > julianday('now'))
+               AND (
+                   ur.expires_at IS NULL
+                   OR julianday(ur.expires_at) > julianday('now')
+               )
              INNER JOIN permission_catalog p
                 ON p.permission_code = g.permission_code
              INNER JOIN permission_scope_types pst
@@ -386,8 +436,8 @@ export function createResourcePermissionPredicate(
                AND admin_role.role_id = 'role_admin'
                AND admin_role.status = 'active'
                AND (
-                    admin_role.expires_at IS NULL
-                    OR julianday(admin_role.expires_at) > julianday('now')
+                   admin_role.expires_at IS NULL
+                   OR julianday(admin_role.expires_at) > julianday('now')
                )
             INNER JOIN permission_catalog p
                 ON p.permission_code = g.permission_code

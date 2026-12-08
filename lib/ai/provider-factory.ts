@@ -1,13 +1,14 @@
 
+import { env } from "cloudflare:workers";
 import type {
     AIProvider,
     AIProviderRequest,
     AIProviderResponse,
 } from "./types";
 
-/**
- * Danh sách nhà cung cấp AI được hỗ trợ.
- */
+import { GoogleAIProvider } from "./providers/google";
+import { OpenAIProvider } from "./providers/openai";
+
 export type AIProviderName =
     | "openai"
     | "dola"
@@ -16,11 +17,12 @@ export type AIProviderName =
     | "custom"
     | "none";
 
-/**
- * Provider chưa được cấu hình kết nối thực tế.
- *
- * Không gọi API bên ngoài và không phát sinh chi phí.
- */
+interface AIEnvironment {
+    AI_PROVIDER?: string;
+    GEMINI_API_KEY?: string;
+    OPENAI_API_KEY?: string;
+}
+
 class UnconfiguredAIProvider implements AIProvider {
     async generate(
         _request: AIProviderRequest,
@@ -30,16 +32,18 @@ class UnconfiguredAIProvider implements AIProvider {
 }
 
 /**
- * Đọc tên Provider từ cấu hình máy chủ.
- *
- * Việc lựa chọn Provider thực tế sẽ được hoàn thiện
- * trong các bước tích hợp API tiếp theo.
+ * Google Gemini là nhà cung cấp mặc định.
+ * Không tự động chuyển sang API trả phí.
  */
 export function getAIProviderName(): AIProviderName {
-    const configuredProvider =
-        process.env.AI_PROVIDER?.trim().toLowerCase();
+    const runtimeEnv = env as unknown as AIEnvironment;
+    const configured = runtimeEnv.AI_PROVIDER?.trim().toLowerCase();
 
-    const supportedProviders: AIProviderName[] = [
+    if (!configured) {
+        return "google";
+    }
+
+    const supported: AIProviderName[] = [
         "openai",
         "dola",
         "anthropic",
@@ -48,32 +52,37 @@ export function getAIProviderName(): AIProviderName {
         "none",
     ];
 
-    if (
-        configuredProvider &&
-        supportedProviders.includes(
-            configuredProvider as AIProviderName,
-        )
-    ) {
-        return configuredProvider as AIProviderName;
-    }
-
-    return "none";
+    return supported.includes(configured as AIProviderName)
+        ? configured as AIProviderName
+        : "none";
 }
 
-/**
- * Khởi tạo Provider.
- *
- * Hiện tại tất cả Provider vẫn ở trạng thái
- * chưa kết nối API thực tế.
- */
 export function createAIProvider(): AIProvider {
-    return new UnconfiguredAIProvider();
+    const runtimeEnv = env as unknown as AIEnvironment;
+
+    switch (getAIProviderName()) {
+        case "google":
+            return new GoogleAIProvider();
+
+        case "openai":
+            return new OpenAIProvider();
+
+        default:
+            return new UnconfiguredAIProvider();
+    }
 }
 
-/**
- * Kiểm tra Provider đã được khai báo
- * trong cấu hình máy chủ hay chưa.
- */
 export function isAIProviderConfigured(): boolean {
-    return false;
+    const runtimeEnv = env as unknown as AIEnvironment;
+
+    switch (getAIProviderName()) {
+        case "google":
+            return Boolean(runtimeEnv.GEMINI_API_KEY?.trim());
+
+        case "openai":
+            return Boolean(runtimeEnv.OPENAI_API_KEY?.trim());
+
+        default:
+            return false;
+    }
 }

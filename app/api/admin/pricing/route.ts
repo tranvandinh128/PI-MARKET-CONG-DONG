@@ -1,11 +1,14 @@
+
 import { env } from "cloudflare:workers";
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
 import { verifyStepUpPassword } from "@/lib/auth/step-up";
+import { writeSecurityAudit } from "@/lib/auth/security-audit";
 import {
     getAdminPricingSettings,
     PricingSettingsError,
     recordOkxMarketRate,
     saveGlobalPricingSettings,
+    type AdminPricingSettings,
     type UpdatePricingInput,
 } from "@/lib/pricing/settings";
 
@@ -68,33 +71,39 @@ async function authorizeSuperAdmin(
             env.YEUPI_DB,
             request,
         );
+
         if (!principal) {
             return {
                 response: jsonResponse(
                     {
                         success: false,
-                        message: "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
+                        message:
+                            "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
                         code: "UNAUTHENTICATED",
                     },
                     401,
                 ),
             };
         }
+
         if (!principal.isSuperAdmin) {
             return {
                 response: jsonResponse(
                     {
                         success: false,
-                        message: "Chỉ Super Admin được thay đổi giá toàn hệ thống.",
+                        message:
+                            "Chỉ Super Admin được thay đổi giá toàn hệ thống.",
                         code: "FORBIDDEN",
                     },
                     403,
                 ),
             };
         }
+
         return { userId: principal.userId };
     } catch (error) {
         console.error("Pricing authorization failed:", error);
+
         return {
             response: jsonResponse(
                 {
@@ -114,8 +123,9 @@ function mapPricingError(error: unknown): Response {
             error.code === "invalid_input"
                 ? 400
                 : error.code === "version_conflict"
-                  ? 409
-                  : 503;
+                    ? 409
+                    : 503;
+
         return jsonResponse(
             {
                 success: false,
@@ -125,7 +135,9 @@ function mapPricingError(error: unknown): Response {
             status,
         );
     }
+
     console.error("Pricing settings operation failed:", error);
+
     return jsonResponse(
         {
             success: false,
@@ -148,7 +160,8 @@ async function verifyAdminStepUp(
         return jsonResponse(
             {
                 success: false,
-                message: "Nhập lại mật khẩu để xác thực thao tác nhạy cảm.",
+                message:
+                    "Nhập lại mật khẩu để xác thực thao tác nhạy cảm.",
                 code: "STEP_UP_REQUIRED",
             },
             400,
@@ -162,14 +175,16 @@ async function verifyAdminStepUp(
             body.stepUpPassword,
             request,
         );
+
         return null;
     } catch (error) {
         const status =
             error instanceof Error &&
-            "code" in error &&
-            error.code === "step_up_rate_limited"
+                "code" in error &&
+                error.code === "step_up_rate_limited"
                 ? 429
                 : 403;
+
         return jsonResponse(
             {
                 success: false,
@@ -227,13 +242,32 @@ function parseUpdateInput(
     };
 }
 
+function getPricingAuditConfig(settings: AdminPricingSettings) {
+    return {
+        pricingMode: settings.pricingMode,
+        displayMode: settings.displayMode,
+        enabled: settings.enabled,
+        fixedVndPerPi: settings.fixedVndPerPi,
+        usdtVndRate: settings.usdtVndRate,
+        roundingMode: settings.roundingMode,
+        piDecimals: settings.piDecimals,
+        marketMaxAgeSeconds: settings.marketMaxAgeSeconds,
+        version: settings.version,
+        updatedAt: settings.updatedAt,
+    };
+}
+
 export async function GET(request: Request): Promise<Response> {
     const authorization = await authorizeSuperAdmin(request);
     if ("response" in authorization) return authorization.response;
 
     try {
         const settings = await getAdminPricingSettings(env.YEUPI_DB);
-        return jsonResponse({ success: true, settings });
+
+        return jsonResponse({
+            success: true,
+            settings,
+        });
     } catch (error) {
         return mapPricingError(error);
     }
@@ -245,6 +279,7 @@ export async function PUT(request: Request): Promise<Response> {
 
     const body = await readJsonBody(request);
     const input = body ? parseUpdateInput(body) : null;
+
     if (!body || !input) {
         return jsonResponse(
             {
@@ -261,17 +296,39 @@ export async function PUT(request: Request): Promise<Response> {
         authorization.userId,
         body,
     );
+
     if (stepUpFailure) return stepUpFailure;
 
     try {
+        const previousSettings = await getAdminPricingSettings(
+            env.YEUPI_DB,
+        );
+
         await saveGlobalPricingSettings(
             env.YEUPI_DB,
             authorization.userId,
             input,
         );
+
+        const updatedSettings = await getAdminPricingSettings(
+            env.YEUPI_DB,
+        );
+
+        await writeSecurityAudit(
+            env.YEUPI_DB,
+            authorization.userId,
+            "admin_pricing_updated",
+            JSON.stringify({
+                action: "global_pricing_settings_updated",
+                before: getPricingAuditConfig(previousSettings),
+                after: getPricingAuditConfig(updatedSettings),
+            }),
+            request,
+        );
+
         return jsonResponse({
             success: true,
-            settings: await getAdminPricingSettings(env.YEUPI_DB),
+            settings: updatedSettings,
         });
     } catch (error) {
         return mapPricingError(error);
@@ -283,6 +340,7 @@ export async function POST(request: Request): Promise<Response> {
     if ("response" in authorization) return authorization.response;
 
     const body = await readJsonBody(request);
+
     if (!body) {
         return jsonResponse(
             {
@@ -299,10 +357,12 @@ export async function POST(request: Request): Promise<Response> {
         authorization.userId,
         body,
     );
+
     if (stepUpFailure) return stepUpFailure;
 
     try {
         const current = await getAdminPricingSettings(env.YEUPI_DB);
+
         if (
             current.pricingMode !== "OKX_REFERENCE" ||
             current.marketMaxAgeSeconds === null
@@ -310,7 +370,8 @@ export async function POST(request: Request): Promise<Response> {
             return jsonResponse(
                 {
                     success: false,
-                    message: "Chọn chế độ OKX và cấu hình thời hạn dữ liệu trước khi làm mới.",
+                    message:
+                        "Chọn chế độ OKX và cấu hình thời hạn dữ liệu trước khi làm mới.",
                     code: "MARKET_MODE_NOT_CONFIGURED",
                 },
                 409,
@@ -318,13 +379,20 @@ export async function POST(request: Request): Promise<Response> {
         }
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
+        const timeout = setTimeout(
+            () => controller.abort(),
+            8000,
+        );
+
         let response: Response;
+
         try {
             response = await fetch(
                 "https://www.okx.com/api/v5/market/ticker?instId=PI-USDT",
                 {
-                    headers: { Accept: "application/json" },
+                    headers: {
+                        Accept: "application/json",
+                    },
                     signal: controller.signal,
                 },
             );
@@ -345,6 +413,7 @@ export async function POST(request: Request): Promise<Response> {
         }
 
         let payload: unknown;
+
         try {
             payload = await response.json();
         } catch {
@@ -353,6 +422,7 @@ export async function POST(request: Request): Promise<Response> {
                 "Phản hồi tỷ giá OKX không đọc được.",
             );
         }
+
         if (
             !isRecord(payload) ||
             payload.code !== "0" ||
@@ -369,6 +439,7 @@ export async function POST(request: Request): Promise<Response> {
         const ticker = payload.data[0];
         const timestamp = Number(ticker.ts);
         const ageMilliseconds = Date.now() - timestamp;
+
         if (
             !Number.isSafeInteger(timestamp) ||
             ageMilliseconds < 0 ||
@@ -380,16 +451,36 @@ export async function POST(request: Request): Promise<Response> {
             );
         }
 
+        const observedAt = new Date(timestamp).toISOString();
+
         await recordOkxMarketRate(
             env.YEUPI_DB,
             authorization.userId,
             ticker.last,
-            new Date(timestamp).toISOString(),
+            observedAt,
+        );
+
+        const updatedSettings = await getAdminPricingSettings(
+            env.YEUPI_DB,
+        );
+
+        await writeSecurityAudit(
+            env.YEUPI_DB,
+            authorization.userId,
+            "admin_pricing_okx_refreshed",
+            JSON.stringify({
+                action: "okx_market_rate_refreshed",
+                instrument: "PI-USDT",
+                rate: ticker.last,
+                observedAt,
+                source: "OKX",
+            }),
+            request,
         );
 
         return jsonResponse({
             success: true,
-            settings: await getAdminPricingSettings(env.YEUPI_DB),
+            settings: updatedSettings,
         });
     } catch (error) {
         return mapPricingError(error);
