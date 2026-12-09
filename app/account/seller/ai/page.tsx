@@ -1,24 +1,35 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
 
 interface SellerAIStatus {
-    enabled: false;
-    code: "AI_SELLER_DISABLED";
+    success: true;
+    enabled: boolean;
+    provider: string | null;
+    assistantType: "seller";
     message: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
+    return (
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value)
+    );
 }
 
 function isSellerAIStatus(value: unknown): value is SellerAIStatus {
     return (
         isRecord(value) &&
         value.success === true &&
-        value.enabled === false &&
-        value.code === "AI_SELLER_DISABLED" &&
-        typeof value.message === "string"
+        typeof value.enabled === "boolean" &&
+        value.assistantType === "seller" &&
+        typeof value.message === "string" &&
+        (
+            value.provider === null ||
+            typeof value.provider === "string"
+        )
     );
 }
 
@@ -36,6 +47,7 @@ export default function SellerAIPage() {
                     method: "GET",
                     cache: "no-store",
                 });
+
                 const data: unknown = await response.json();
 
                 if (!response.ok || !isSellerAIStatus(data)) {
@@ -46,7 +58,10 @@ export default function SellerAIPage() {
                     );
                 }
 
-                if (isCurrent) setStatus(data);
+                if (isCurrent) {
+                    setStatus(data);
+                    setErrorMessage("");
+                }
             } catch (error) {
                 if (isCurrent) {
                     setErrorMessage(
@@ -56,7 +71,9 @@ export default function SellerAIPage() {
                     );
                 }
             } finally {
-                if (isCurrent) setIsLoading(false);
+                if (isCurrent) {
+                    setIsLoading(false);
+                }
             }
         }
 
@@ -81,9 +98,11 @@ export default function SellerAIPage() {
                     <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#FFF0CC]">
                         TRUNG TÂM NGƯỜI BÁN
                     </p>
+
                     <h1 className="mt-3 text-2xl font-black sm:text-3xl">
                         Trợ lý AI người bán
                     </h1>
+
                     <p className="mt-2 text-sm leading-6 text-white/85">
                         AI chỉ có thể đề xuất bản nháp. Người bán luôn kiểm tra,
                         chỉnh sửa và quyết định nội dung trước khi lưu hoặc đăng.
@@ -102,13 +121,34 @@ export default function SellerAIPage() {
 
                     {!isLoading && status && (
                         <div role="status">
-                            <h2 className="text-lg font-extrabold text-[#302052]">
-                                Trợ lý AI hiện chưa được bật
-                            </h2>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <h2 className="text-lg font-extrabold text-[#302052]">
+                                    {status.enabled
+                                        ? "Trợ lý AI người bán đã sẵn sàng"
+                                        : "Trợ lý AI hiện chưa được bật"}
+                                </h2>
+
+                                <span
+                                    className={`rounded-full px-3 py-1 text-xs font-bold ${status.enabled
+                                            ? "bg-green-100 text-green-700"
+                                            : "bg-amber-100 text-amber-800"
+                                        }`}
+                                >
+                                    {status.enabled ? "ĐÃ BẬT" : "CHƯA BẬT"}
+                                </span>
+                            </div>
+
                             <p className="mt-2 text-sm leading-6 text-[#625D70]">
-                                {status.message} Không có prompt, nội dung sản
-                                phẩm hoặc tệp nào được gửi đến nhà cung cấp AI.
+                                {status.message}
+                                {!status.enabled &&
+                                    " Hiện tại chưa có nội dung sản phẩm hoặc tệp nào được gửi đến nhà cung cấp AI."}
                             </p>
+
+                            {status.enabled && (
+                                <p className="mt-3 text-xs font-semibold text-green-700">
+                                    Nhà cung cấp: {status.provider ?? "Chưa xác định"}
+                                </p>
+                            )}
                         </div>
                     )}
 
