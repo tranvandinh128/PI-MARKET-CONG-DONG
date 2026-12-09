@@ -3,6 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
+interface ProductImage {
+    id: string;
+    url: string;
+    altText: string | null;
+    displayOrder: number;
+    isPrimary: boolean;
+}
+
 interface SellerProduct {
     id: string;
     product_name: string;
@@ -48,6 +56,9 @@ function formatPrice(value: number): string {
 
 export default function SellerProductsPage() {
     const [products, setProducts] = useState<SellerProduct[]>([]);
+    const [productImages, setProductImages] = useState<Record<string, ProductImage[]>>({});
+    const [imageBusy, setImageBusy] = useState<Record<string, boolean>>({});
+    const [imageMessage, setImageMessage] = useState<Record<string, string>>({});
     const [isLoading, setIsLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [loadError, setLoadError] = useState("");
@@ -89,6 +100,27 @@ export default function SellerProductsPage() {
             }
 
             setProducts(data.products);
+            const imageEntries = await Promise.all(
+                data.products.map(async (product) => {
+                    try {
+                        const imageResponse = await fetch(
+                            `/api/seller/products/${encodeURIComponent(product.id)}/images`,
+                            { cache: "no-store" },
+                        );
+                        const imageData: unknown = await imageResponse.json();
+                        if (
+                            imageResponse.ok && isRecord(imageData) &&
+                            imageData.success === true && Array.isArray(imageData.images)
+                        ) {
+                            return [product.id, imageData.images as ProductImage[]] as const;
+                        }
+                    } catch {
+                        // Image listing errors are shown when the seller opens the image area.
+                    }
+                    return [product.id, []] as const;
+                }),
+            );
+            setProductImages(Object.fromEntries(imageEntries));
         } catch (error) {
             setLoadError(
                 error instanceof Error
@@ -177,6 +209,60 @@ export default function SellerProductsPage() {
         setSellerFixedPricePi(product.seller_fixed_price_pi ?? "");
         setSubmitError("");
         setSubmitSuccess("");
+    }
+
+    async function uploadProductImage(productId: string, file: File | undefined) {
+        if (!file) return;
+        setImageBusy((current) => ({ ...current, [productId]: true }));
+        setImageMessage((current) => ({ ...current, [productId]: "Đang tải ảnh lên…" }));
+        try {
+            const form = new FormData();
+            form.set("image", file);
+            const response = await fetch(
+                `/api/seller/products/${encodeURIComponent(productId)}/images`,
+                { method: "POST", body: form },
+            );
+            const data: unknown = await response.json();
+            if (!response.ok || !isRecord(data) || data.success !== true) {
+                throw new Error(isRecord(data) && typeof data.message === "string" ? data.message : "Không thể tải ảnh lên.");
+            }
+            setImageMessage((current) => ({ ...current, [productId]: "Đã tải ảnh lên thành công." }));
+            const listResponse = await fetch(`/api/seller/products/${encodeURIComponent(productId)}/images`, { cache: "no-store" });
+            const listData: unknown = await listResponse.json();
+            if (listResponse.ok && isRecord(listData) && Array.isArray(listData.images)) {
+                setProductImages((current) => ({ ...current, [productId]: listData.images as ProductImage[] }));
+            }
+        } catch (error) {
+            setImageMessage((current) => ({ ...current, [productId]: error instanceof Error ? error.message : "Không thể tải ảnh lên." }));
+        } finally {
+            setImageBusy((current) => ({ ...current, [productId]: false }));
+        }
+    }
+
+    async function deleteProductImage(productId: string, imageId: string) {
+        setImageBusy((current) => ({ ...current, [productId]: true }));
+        setImageMessage((current) => ({ ...current, [productId]: "Đang xóa ảnh…" }));
+        try {
+            const response = await fetch(`/api/seller/products/${encodeURIComponent(productId)}/images`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ imageId }),
+            });
+            const data: unknown = await response.json();
+            if (!response.ok || !isRecord(data) || data.success !== true) {
+                throw new Error(isRecord(data) && typeof data.message === "string" ? data.message : "Không thể xóa ảnh.");
+            }
+            const listResponse = await fetch(`/api/seller/products/${encodeURIComponent(productId)}/images`, { cache: "no-store" });
+            const listData: unknown = await listResponse.json();
+            if (listResponse.ok && isRecord(listData) && Array.isArray(listData.images)) {
+                setProductImages((current) => ({ ...current, [productId]: listData.images as ProductImage[] }));
+            }
+            setImageMessage((current) => ({ ...current, [productId]: "Đã xóa ảnh." }));
+        } catch (error) {
+            setImageMessage((current) => ({ ...current, [productId]: error instanceof Error ? error.message : "Không thể xóa ảnh." }));
+        } finally {
+            setImageBusy((current) => ({ ...current, [productId]: false }));
+        }
     }
 
     async function submitForReview(productId: string) {
@@ -429,6 +515,40 @@ export default function SellerProductsPage() {
                                                 {product.short_description}
                                             </p>
                                         )}
+                                        <div className="mt-3 rounded-xl border border-[#E5DFED] bg-[#FCFAFE] p-3">
+                                            <p className="text-xs font-bold text-[#302052]">Ảnh sản phẩm ({(productImages[product.id] ?? []).length}/5)</p>
+                                            {(product.product_status === "draft" || product.product_status === "rejected") && (
+                                                <label className="mt-2 inline-flex cursor-pointer rounded-full bg-[#302052] px-4 py-2 text-xs font-bold text-white hover:bg-[#46316D]">
+                                                    {imageBusy[product.id] ? "Đang xử lý…" : "Chọn ảnh từ thiết bị"}
+                                                    <input
+                                                        type="file"
+                                                        accept="image/jpeg,image/png,image/webp"
+                                                        disabled={Boolean(imageBusy[product.id]) || (productImages[product.id] ?? []).length >= 5}
+                                                        className="sr-only"
+                                                        onChange={(event) => {
+                                                            const file = event.currentTarget.files?.[0];
+                                                            void uploadProductImage(product.id, file);
+                                                            event.currentTarget.value = "";
+                                                        }}
+                                                    />
+                                                </label>
+                                            )}
+                                            <p className="mt-1 text-[11px] text-[#625D70]">JPG, PNG hoặc WebP · tối đa 5 MB/ảnh · tối đa 5 ảnh/sản phẩm</p>
+                                            {(productImages[product.id] ?? []).length > 0 && (
+                                                <div className="mt-3 flex flex-wrap gap-3">
+                                                    {(productImages[product.id] ?? []).map((image) => (
+                                                        <div key={image.id} className="w-24">
+                                                            <img src={image.url} alt={image.altText ?? product.product_name} className="h-20 w-24 rounded-lg border border-[#DED4EC] object-cover" />
+                                                            {image.isPrimary && <span className="mt-1 block text-[10px] font-bold text-green-700">Ảnh đại diện</span>}
+                                                            {(product.product_status === "draft" || product.product_status === "rejected") && (
+                                                                <button type="button" disabled={Boolean(imageBusy[product.id])} onClick={() => void deleteProductImage(product.id, image.id)} className="mt-1 text-[10px] font-bold text-red-700 underline">Xóa ảnh</button>
+                                                            )}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {imageMessage[product.id] && <p className="mt-2 text-xs text-[#51436D]" role="status">{imageMessage[product.id]}</p>}
+                                        </div>
                                         <p className="mt-1 text-xs text-[#625D70]">
                                             {product.pi_pricing_mode ===
                                             "market_reference"

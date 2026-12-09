@@ -60,6 +60,7 @@ export default function SellerCenterPage() {
     const [loading, setLoading] = useState(true);
     const [unauthorized, setUnauthorized] = useState(false);
     const [shop, setShop] = useState<Shop | null>(null);
+    const [setupRequired, setSetupRequired] = useState(false);
     const [applications, setApplications] = useState<Application[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
     const [message, setMessage] = useState("");
@@ -81,9 +82,13 @@ export default function SellerCenterPage() {
                 const shopResult = await getJson("/api/seller/shop");
                 if (shopResult.response.ok && isRecord(shopResult.data) && shopResult.data.success === true && isRecord(shopResult.data.shop)) {
                     setShop(shopResult.data.shop as unknown as Shop);
+                    setSetupRequired(false);
                     const productResult = await getJson("/api/seller/products");
                     const productList = readList<Product>(productResult.data, "products");
                     if (productResult.response.ok && productList) setProducts(productList);
+                } else if (shopResult.response.ok && isRecord(shopResult.data) && shopResult.data.success === true && shopResult.data.setupRequired === true) {
+                    setSetupRequired(true);
+                    setShop(null);
                 } else if (shopResult.response.status !== 403) {
                     throw new Error("Không thể xác minh gian hàng.");
                 }
@@ -116,13 +121,13 @@ export default function SellerCenterPage() {
                 {!loading && !unauthorized && !message && <>
                     <section className="mt-6 grid gap-4 sm:grid-cols-3">
                         <article className="rounded-2xl border border-[#E5DFED] bg-white p-5"><p className="text-sm text-[#777184]">Hồ sơ đăng ký</p><p className="mt-2 text-2xl font-black text-[#302052]">{applications.length}</p><p className="mt-1 text-xs text-[#625D70]">{openApplication ? "Có hồ sơ đang xử lý" : "Không có hồ sơ đang xử lý"}</p></article>
-                        <article className="rounded-2xl border border-[#E5DFED] bg-white p-5"><p className="text-sm text-[#777184]">Trạng thái gian hàng</p><p className="mt-2 text-lg font-black text-[#302052]">{shop ? (statusLabels[shop.shop_status] ?? shop.shop_status) : "Chưa kích hoạt"}</p><p className="mt-1 text-xs text-[#625D70]">{shop?.shop_name ?? "Hồ sơ cần được chấp thuận"}</p></article>
+                        <article className="rounded-2xl border border-[#E5DFED] bg-white p-5"><p className="text-sm text-[#777184]">Trạng thái gian hàng</p><p className="mt-2 text-lg font-black text-[#302052]">{shop ? (statusLabels[shop.shop_status] ?? shop.shop_status) : setupRequired ? "Đã duyệt – cần hoàn tất" : "Chưa kích hoạt"}</p><p className="mt-1 text-xs text-[#625D70]">{shop?.shop_name ?? (setupRequired ? "Bổ sung địa chỉ để tạo gian hàng" : "Hồ sơ cần được chấp thuận")}</p></article>
                         <article className="rounded-2xl border border-[#E5DFED] bg-white p-5"><p className="text-sm text-[#777184]">Sản phẩm</p><p className="mt-2 text-2xl font-black text-[#302052]">{products.length}</p><p className="mt-1 text-xs text-[#625D70]">Dữ liệu trả về từ gian hàng của bạn</p></article>
                     </section>
 
                     <section className="mt-6 grid gap-4 md:grid-cols-2">
                         <article className="rounded-2xl border border-[#E5DFED] bg-white p-6"><h2 className="font-extrabold text-[#302052]">Hồ sơ đăng ký bán hàng</h2><p className="mt-2 text-sm leading-6 text-[#625D70]">Gửi hồ sơ hoặc theo dõi trạng thái xét duyệt. Việc gửi hồ sơ không tự động cấp quyền bán hàng.</p><a href="/account/seller/register" className="mt-4 inline-flex rounded-full bg-[#302052] px-5 py-2.5 text-sm font-bold text-white">Quản lý hồ sơ</a></article>
-                        <article className="rounded-2xl border border-[#E5DFED] bg-white p-6"><h2 className="font-extrabold text-[#302052]">Thông tin gian hàng</h2><p className="mt-2 text-sm leading-6 text-[#625D70]">{shop ? "Cập nhật tên và mô tả công khai của gian hàng." : "Chức năng sẽ mở khi tài khoản được cấp quyền người bán và có gian hàng hoạt động."}</p><a href="/account/seller/shop" aria-disabled={!shop} className={`mt-4 inline-flex rounded-full px-5 py-2.5 text-sm font-bold ${shop ? "bg-[#302052] text-white" : "pointer-events-none bg-gray-100 text-gray-400"}`}>Quản lý gian hàng</a></article>
+                        <article className="rounded-2xl border border-[#E5DFED] bg-white p-6"><h2 className="font-extrabold text-[#302052]">Thông tin gian hàng</h2><p className="mt-2 text-sm leading-6 text-[#625D70]">{shop ? "Cập nhật tên và mô tả công khai của gian hàng." : setupRequired ? "Hồ sơ đã được duyệt. Hoàn tất địa chỉ để kích hoạt gian hàng." : "Chức năng sẽ mở khi tài khoản được cấp quyền người bán."}</p><a href="/account/seller/shop" className={`mt-4 inline-flex rounded-full px-5 py-2.5 text-sm font-bold ${shop || setupRequired ? "bg-[#302052] text-white" : "pointer-events-none bg-gray-100 text-gray-400"}`}>{setupRequired ? "Hoàn tất gian hàng" : "Quản lý gian hàng"}</a></article>
                         <article className="rounded-2xl border border-[#E5DFED] bg-white p-6"><h2 className="font-extrabold text-[#302052]">Quản lý sản phẩm</h2><p className="mt-2 text-sm leading-6 text-[#625D70]">Tạo và quản lý sản phẩm thuộc gian hàng. Sản phẩm mới được tạo ở trạng thái nháp theo quy trình hiện tại.</p><a href="/account/seller/products" aria-disabled={!shop} className={`mt-4 inline-flex rounded-full px-5 py-2.5 text-sm font-bold ${shop ? "bg-[#302052] text-white" : "pointer-events-none bg-gray-100 text-gray-400"}`}>Mở quản lý sản phẩm</a></article>
                         <article className="rounded-2xl border border-[#E5DFED] bg-white p-6"><h2 className="font-extrabold text-[#302052]">Trợ lý AI người bán</h2><p className="mt-2 text-sm leading-6 text-[#625D70]">Trợ lý AI hiện đang tắt. Không có dữ liệu sản phẩm được gửi đến nhà cung cấp AI.</p><a href="/account/seller/ai" aria-disabled={!shop} className={`mt-4 inline-flex rounded-full px-5 py-2.5 text-sm font-bold ${shop ? "border border-[#DED4EC] text-[#302052]" : "pointer-events-none bg-gray-100 text-gray-400"}`}>Xem trạng thái AI</a></article>
                     </section>

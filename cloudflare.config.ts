@@ -50,6 +50,9 @@ export default defineConfig({
       ...responseStore.applicationWorker.env,
       ASSETS: bindings.assets(),
       IMAGES: bindings.images(),
+      PRODUCT_IMAGES: bindings.r2({
+        name: "yeupi-product-images",
+      }),
       YEUPI_DB: bindings.d1({
         name: "yeupi-db",
         id: "691d95b5-f880-4cd9-bf32-7884f684bb1c",
