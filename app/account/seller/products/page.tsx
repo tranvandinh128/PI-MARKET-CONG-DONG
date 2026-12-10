@@ -16,8 +16,6 @@ interface SellerProduct {
     product_name: string;
     short_description: string | null;
     price_vnd: number;
-    pi_pricing_mode: "market_reference" | "seller_fixed" | "both";
-    seller_fixed_price_pi: string | null;
     product_status: string;
     created_at: string;
     updated_at: string;
@@ -35,11 +33,6 @@ function isProduct(value: unknown): value is SellerProduct {
         (typeof value.short_description === "string" ||
             value.short_description === null) &&
         typeof value.price_vnd === "number" &&
-        (value.pi_pricing_mode === "market_reference" ||
-            value.pi_pricing_mode === "seller_fixed" ||
-            value.pi_pricing_mode === "both") &&
-        (typeof value.seller_fixed_price_pi === "string" ||
-            value.seller_fixed_price_pi === null) &&
         typeof value.product_status === "string" &&
         typeof value.created_at === "string" &&
         typeof value.updated_at === "string"
@@ -67,9 +60,6 @@ export default function SellerProductsPage() {
     const [productName, setProductName] = useState("");
     const [description, setDescription] = useState("");
     const [priceVnd, setPriceVnd] = useState("");
-    const [piPricingMode, setPiPricingMode] =
-        useState<SellerProduct["pi_pricing_mode"]>("market_reference");
-    const [sellerFixedPricePi, setSellerFixedPricePi] = useState("");
     const [editingProductId, setEditingProductId] = useState<string | null>(
         null,
     );
@@ -155,11 +145,6 @@ export default function SellerProductsPage() {
                     productName,
                     description,
                     priceVnd: Number(priceVnd),
-                    piPricingMode,
-                    sellerFixedPricePi:
-                        piPricingMode === "market_reference"
-                            ? null
-                            : sellerFixedPricePi,
                     ...(!editingProductId ? { categoryId: null } : {}),
                 }),
             });
@@ -180,8 +165,6 @@ export default function SellerProductsPage() {
             setProductName("");
             setDescription("");
             setPriceVnd("");
-            setPiPricingMode("market_reference");
-            setSellerFixedPricePi("");
             setEditingProductId(null);
             setSubmitSuccess(
                 editingProductId
@@ -205,8 +188,6 @@ export default function SellerProductsPage() {
         setProductName(product.product_name);
         setDescription(product.short_description ?? "");
         setPriceVnd(String(product.price_vnd));
-        setPiPricingMode(product.pi_pricing_mode);
-        setSellerFixedPricePi(product.seller_fixed_price_pi ?? "");
         setSubmitError("");
         setSubmitSuccess("");
     }
@@ -301,8 +282,6 @@ export default function SellerProductsPage() {
         setProductName("");
         setDescription("");
         setPriceVnd("");
-        setPiPricingMode("market_reference");
-        setSellerFixedPricePi("");
         setSubmitError("");
         setSubmitSuccess("");
     }
@@ -356,59 +335,10 @@ export default function SellerProductsPage() {
                                 className="rounded-xl border border-[#DED4EC] px-4 py-3 font-normal outline-none focus:border-[#60468E]"
                             />
                         </label>
-                        <label className="grid gap-2 text-sm font-semibold text-[#302052] sm:max-w-md">
-                            Cách đề xuất giá Pi
-                            <select
-                                value={piPricingMode}
-                                onChange={(event) => {
-                                    const value = event.target.value;
-                                    if (
-                                        value === "market_reference" ||
-                                        value === "seller_fixed" ||
-                                        value === "both"
-                                    ) {
-                                        setPiPricingMode(value);
-                                    }
-                                }}
-                                className="rounded-xl border border-[#DED4EC] px-4 py-3 font-normal"
-                            >
-                                <option value="market_reference">
-                                    Theo tỷ giá toàn hệ thống của Super Admin
-                                </option>
-                                <option value="seller_fixed">
-                                    Giá Pi cố định do người bán đề xuất
-                                </option>
-                                <option value="both">
-                                    Hiển thị Pi tham chiếu và Pi cố định đề xuất
-                                </option>
-                            </select>
-                            <span className="text-xs font-normal leading-5 text-[#625D70]">
-                                Đề xuất chưa được công khai. Super Admin sẽ
-                                duyệt thông tin sản phẩm và cách hiển thị trước
-                                khi sản phẩm được đăng.
-                            </span>
-                        </label>
-                        {piPricingMode !== "market_reference" && (
-                            <label className="grid gap-2 text-sm font-semibold text-[#302052] sm:max-w-sm">
-                                Giá Pi cố định đề xuất
-                                <input
-                                    required
-                                    inputMode="decimal"
-                                    value={sellerFixedPricePi}
-                                    onChange={(event) =>
-                                        setSellerFixedPricePi(
-                                            event.target.value,
-                                        )
-                                    }
-                                    placeholder="Nhập số Pi"
-                                    className="rounded-xl border border-[#DED4EC] px-4 py-3 font-normal outline-none focus:border-[#60468E]"
-                                />
-                            </label>
-                        )}
                         <p className="text-xs leading-5 text-[#625D70]">
-                            Giá VNĐ vẫn là dữ liệu giá cơ sở của sản phẩm.
-                            Giá Pi tham chiếu dùng cấu hình toàn cục; lựa chọn
-                            hiển thị chung do Super Admin kiểm soát.
+                            Giá sản phẩm được niêm yết bằng VND.
+                            Giá Pi sẽ được hệ thống tự động quy đổi theo
+                            tỷ giá toàn hệ thống do Super Admin quản lý.
                         </p>
                         <label className="grid gap-2 text-sm font-semibold text-[#302052]">
                             Mô tả
@@ -549,15 +479,7 @@ export default function SellerProductsPage() {
                                             )}
                                             {imageMessage[product.id] && <p className="mt-2 text-xs text-[#51436D]" role="status">{imageMessage[product.id]}</p>}
                                         </div>
-                                        <p className="mt-1 text-xs text-[#625D70]">
-                                            {product.pi_pricing_mode ===
-                                            "market_reference"
-                                                ? "Giá Pi theo tỷ giá toàn hệ thống"
-                                                : product.pi_pricing_mode ===
-                                                    "seller_fixed"
-                                                  ? `Giá Pi cố định đề xuất: ${product.seller_fixed_price_pi} Pi`
-                                                  : `Đề xuất hiển thị giá Pi tham chiếu và ${product.seller_fixed_price_pi} Pi cố định`}
-                                        </p>
+
                                     </div>
                                     <div className="flex items-center gap-3 text-sm">
                                         <span className="font-semibold">

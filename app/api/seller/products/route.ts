@@ -13,8 +13,6 @@ interface JsonBody {
     description?: unknown;
     categoryId?: unknown;
     priceVnd?: unknown;
-    piPricingMode?: unknown;
-    sellerFixedPricePi?: unknown;
 }
 
 function jsonResponse(
@@ -41,6 +39,7 @@ async function readJsonBody(request: Request): Promise<JsonBody | null> {
     const rawContentLength = request.headers.get("Content-Length");
     const contentLength =
         rawContentLength === null ? null : Number(rawContentLength);
+
     if (
         contentLength !== null &&
         Number.isFinite(contentLength) &&
@@ -61,15 +60,18 @@ async function readJsonBody(request: Request): Promise<JsonBody | null> {
             if (done) break;
 
             totalLength += value.byteLength;
+
             if (totalLength > 8192) {
                 await reader.cancel();
                 return null;
             }
+
             chunks.push(value);
         }
 
         const bytes = new Uint8Array(totalLength);
         let offset = 0;
+
         for (const chunk of chunks) {
             bytes.set(chunk, offset);
             offset += chunk.byteLength;
@@ -96,7 +98,8 @@ async function getPrincipal(
                 response: jsonResponse(
                     {
                         success: false,
-                        message: "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
+                        message:
+                            "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
                         code: "UNAUTHENTICATED",
                     },
                     401,
@@ -107,6 +110,7 @@ async function getPrincipal(
         return { userId: principal.userId };
     } catch (error) {
         console.error("Seller product session check failed:", error);
+
         return {
             response: jsonResponse(
                 {
@@ -126,8 +130,8 @@ function mapSellerProductError(error: unknown): Response {
             error.code === "no_active_shop"
                 ? 403
                 : error.code === "product_unavailable"
-                  ? 409
-                  : 400;
+                    ? 409
+                    : 400;
 
         return jsonResponse(
             {
@@ -140,6 +144,7 @@ function mapSellerProductError(error: unknown): Response {
     }
 
     console.error("Seller product operation failed:", error);
+
     return jsonResponse(
         {
             success: false,
@@ -159,6 +164,7 @@ export async function GET(request: Request): Promise<Response> {
             env.YEUPI_DB,
             authenticated.userId,
         );
+
         return jsonResponse({
             success: true,
             products,
@@ -173,6 +179,7 @@ export async function POST(request: Request): Promise<Response> {
     if ("response" in authenticated) return authenticated.response;
 
     const body = await readJsonBody(request);
+
     if (
         !body ||
         typeof body.productName !== "string" ||
@@ -186,14 +193,7 @@ export async function POST(request: Request): Promise<Response> {
             body.categoryId === null ||
             typeof body.categoryId === "string"
         ) ||
-        typeof body.priceVnd !== "number" ||
-        (body.piPricingMode !== "market_reference" &&
-            body.piPricingMode !== "seller_fixed" &&
-            body.piPricingMode !== "both") ||
-        !(
-            body.sellerFixedPricePi === null ||
-            typeof body.sellerFixedPricePi === "string"
-        )
+        typeof body.priceVnd !== "number"
     ) {
         return jsonResponse(
             {
@@ -220,8 +220,6 @@ export async function POST(request: Request): Promise<Response> {
                         ? body.categoryId
                         : null,
                 priceVnd: body.priceVnd,
-                piPricingMode: body.piPricingMode,
-                sellerFixedPricePi: body.sellerFixedPricePi,
             },
         );
 
@@ -242,6 +240,7 @@ export async function PATCH(request: Request): Promise<Response> {
     if ("response" in authenticated) return authenticated.response;
 
     const body = await readJsonBody(request);
+
     if (
         !body ||
         typeof body.productId !== "string" ||
@@ -251,14 +250,7 @@ export async function PATCH(request: Request): Promise<Response> {
             body.description === null ||
             typeof body.description === "string"
         ) ||
-        typeof body.priceVnd !== "number" ||
-        (body.piPricingMode !== "market_reference" &&
-            body.piPricingMode !== "seller_fixed" &&
-            body.piPricingMode !== "both") ||
-        !(
-            body.sellerFixedPricePi === null ||
-            typeof body.sellerFixedPricePi === "string"
-        )
+        typeof body.priceVnd !== "number"
     ) {
         return jsonResponse(
             {
@@ -282,8 +274,6 @@ export async function PATCH(request: Request): Promise<Response> {
                         ? body.description
                         : null,
                 priceVnd: body.priceVnd,
-                piPricingMode: body.piPricingMode,
-                sellerFixedPricePi: body.sellerFixedPricePi,
             },
         );
 

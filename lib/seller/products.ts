@@ -3,16 +3,20 @@ export interface CreateDraftProductInput {
     description: string | null;
     categoryId: string | null;
     priceVnd: number;
-    piPricingMode: ProductPiPricingMode;
-    sellerFixedPricePi: string | null;
+    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
+    piPricingMode?: ProductPiPricingMode;
+    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
+    sellerFixedPricePi?: string | null;
 }
 
 export interface UpdateDraftProductInput {
     productName: string;
     description: string | null;
     priceVnd: number;
-    piPricingMode: ProductPiPricingMode;
-    sellerFixedPricePi: string | null;
+    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
+    piPricingMode?: ProductPiPricingMode;
+    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
+    sellerFixedPricePi?: string | null;
 }
 
 export type ProductPiPricingMode =
@@ -69,9 +73,17 @@ export class SellerProductError extends Error {
     }
 }
 
+interface NormalizedProductInput {
+    productName: string;
+    description: string | null;
+    categoryId: string | null;
+    priceVnd: number;
+}
+
 function normalizeProductInput(
-    input: CreateDraftProductInput,
-): CreateDraftProductInput {
+    input: CreateDraftProductInput | UpdateDraftProductInput,
+    categoryId: string | null,
+): NormalizedProductInput {
     const productName = input.productName.trim();
     const description = input.description?.trim() || null;
 
@@ -100,38 +112,11 @@ function normalizeProductInput(
     }
 
     if (
-        input.piPricingMode !== "market_reference" &&
-        input.piPricingMode !== "seller_fixed" &&
-        input.piPricingMode !== "both"
-    ) {
-        throw new SellerProductError(
-            "Hình thức giá Pi không hợp lệ.",
-            "invalid_input",
-        );
-    }
-
-    const sellerFixedPricePi = input.sellerFixedPricePi?.trim() || null;
-    if (
-        (input.piPricingMode === "market_reference" &&
-            sellerFixedPricePi !== null) ||
-        (input.piPricingMode !== "market_reference" &&
-            (!sellerFixedPricePi ||
-                sellerFixedPricePi.length > 40 ||
-                !/^\d+(?:\.\d+)?$/.test(sellerFixedPricePi) ||
-                !/[1-9]/.test(sellerFixedPricePi)))
-    ) {
-        throw new SellerProductError(
-            "Giá Pi cố định phải là số thập phân dương và chỉ dùng cho lựa chọn tương ứng.",
-            "invalid_input",
-        );
-    }
-
-    if (
-        input.categoryId !== null &&
+        categoryId !== null &&
         (
-            input.categoryId.length === 0 ||
-            input.categoryId.length > 128 ||
-            input.categoryId !== input.categoryId.trim()
+            categoryId.length === 0 ||
+            categoryId.length > 128 ||
+            categoryId !== categoryId.trim()
         )
     ) {
         throw new SellerProductError(
@@ -143,10 +128,8 @@ function normalizeProductInput(
     return {
         productName,
         description,
-        categoryId: input.categoryId,
+        categoryId,
         priceVnd: input.priceVnd,
-        piPricingMode: input.piPricingMode,
-        sellerFixedPricePi,
     };
 }
 
@@ -244,7 +227,7 @@ export async function createDraftProduct(
     userId: string,
     input: CreateDraftProductInput,
 ): Promise<{ id: string; status: "draft" }> {
-    const normalized = normalizeProductInput(input);
+    const normalized = normalizeProductInput(input, input.categoryId);
     const shopId = await getActiveSellerShopId(db, userId);
 
     if (normalized.categoryId !== null) {
@@ -280,7 +263,8 @@ export async function createDraftProduct(
                     short_description, price_vnd, currency, product_status,
                     pi_pricing_mode, seller_fixed_price_pi
                 )
-                SELECT ?, s.id, ?, ?, ?, ?, ?, 'VND', 'draft', ?, ?
+                SELECT ?, s.id, ?, ?, ?, ?, ?, 'VND', 'draft',
+                       'market_reference', NULL
                 FROM shops s
                 INNER JOIN users u
                     ON u.id = s.owner_user_id
@@ -314,8 +298,6 @@ export async function createDraftProduct(
                 slug,
                 normalized.description,
                 normalized.priceVnd,
-                normalized.piPricingMode,
-                normalized.sellerFixedPricePi,
                 shopId,
                 userId,
                 normalized.categoryId,
@@ -390,10 +372,7 @@ export async function updateDraftProduct(
         );
     }
 
-    const normalized = normalizeProductInput({
-        ...input,
-        categoryId: null,
-    });
+    const normalized = normalizeProductInput(input, null);
     const shopId = await getActiveSellerShopId(db, userId);
     const priceHistoryId = crypto.randomUUID();
     const slug = makeSlug(normalized.productName, productId);
@@ -448,8 +427,8 @@ export async function updateDraftProduct(
                      product_slug = ?,
                      short_description = ?,
                      price_vnd = ?,
-                     pi_pricing_mode = ?,
-                     seller_fixed_price_pi = ?,
+                     pi_pricing_mode = 'market_reference',
+                     seller_fixed_price_pi = NULL,
                      product_status = 'draft',
                      updated_at = CURRENT_TIMESTAMP
                  WHERE id = ?
@@ -480,8 +459,6 @@ export async function updateDraftProduct(
                 slug,
                 normalized.description,
                 normalized.priceVnd,
-                normalized.piPricingMode,
-                normalized.sellerFixedPricePi,
                 productId,
                 shopId,
                 userId,
