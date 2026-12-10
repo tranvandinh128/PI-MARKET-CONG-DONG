@@ -1,32 +1,19 @@
 
-export type PricingMode = "FIXED" | "OKX_REFERENCE";
+import type {
+    PricingMode,
+    PriceDisplayMode,
+    PricingRoundingMode,
+    PricingConfig,
+    PiQuote,
+} from "@/lib/pricing/types";
 
-export type PriceDisplayMode = "PI" | "VND" | "BOTH";
-
-export type PricingRoundingMode = "ceil" | "floor" | "half_up";
-
-export interface PricingConfig {
-    mode: PricingMode;
-    fixedVndPerPi?: string;
-    piUsdt?: string;
-    usdtVnd?: string;
-    source?: string;
-    observedAt?: string;
-    roundingMode?: PricingRoundingMode;
-}
-
-export interface PiQuote {
-    vndPerPi: number;
-    goodsVnd: number;
-    goodsPi: number;
-    goodsPiFormatted: string;
-    goodsPiScaled: string;
-    decimals: number;
-    roundingMode: PricingRoundingMode;
-    mode: PricingMode;
-    source: string;
-    observedAt: string;
-}
+export type {
+    PricingMode,
+    PriceDisplayMode,
+    PricingRoundingMode,
+    PricingConfig,
+    PiQuote,
+} from "@/lib/pricing/types";
 
 interface Rational {
     numerator: bigint;
@@ -221,6 +208,7 @@ export function quoteGoodsInPi(
     }
 
     const goodsPiScaled = scaledQuote.toString();
+
     const goodsPiFormatted = formatScaledInteger(
         scaledQuote,
         decimals,

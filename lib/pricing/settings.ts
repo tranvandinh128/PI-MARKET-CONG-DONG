@@ -1,10 +1,13 @@
 import {
     quoteGoodsInPi,
-    type PricingConfig,
-    type PricingMode,
-    type PricingRoundingMode,
-    type PriceDisplayMode,
 } from "@/src/lib/pricing";
+
+import type {
+    PricingConfig,
+    PricingMode,
+    PricingRoundingMode,
+    PriceDisplayMode,
+} from "@/lib/pricing/types";
 
 interface PricingDatabase {
     prepare(query: string): D1PreparedStatement;
@@ -270,9 +273,9 @@ export async function getAdminPricingSettings(
         updatedAt: settings.updated_at,
         latestMarketRate: snapshot
             ? {
-                  piUsdtRate: snapshot.pi_usdt_rate,
-                  observedAt: snapshot.observed_at,
-              }
+                piUsdtRate: snapshot.pi_usdt_rate,
+                observedAt: snapshot.observed_at,
+            }
             : null,
     };
 }

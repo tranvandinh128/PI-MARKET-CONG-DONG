@@ -4,6 +4,7 @@
 import {
     useCallback,
     useEffect,
+    useRef,
     useState,
     type FormEvent,
 } from "react";
@@ -101,6 +102,7 @@ export default function AdminPricingPage() {
     const [isBusy, setIsBusy] = useState(false);
     const [errorMessage, setErrorMessage] = useState("");
     const [notice, setNotice] = useState("");
+    const operationLockRef = useRef(false);
 
     const loadSettings = useCallback(async () => {
         setIsLoading(true);
@@ -158,7 +160,7 @@ export default function AdminPricingPage() {
     ) {
         event.preventDefault();
 
-        if (!form || !settings || isBusy) return;
+        if (!form || !settings || isBusy || operationLockRef.current) return;
 
         const confirmed = window.confirm(
             "Anh có chắc chắn muốn lưu cấu hình giá Pi mới cho toàn hệ thống không?",
@@ -166,33 +168,33 @@ export default function AdminPricingPage() {
 
         if (!confirmed) return;
 
+        operationLockRef.current = true;
         setIsBusy(true);
         setErrorMessage("");
         setNotice("");
+
+        let versionConflict = false;
 
         try {
             const response = await fetch("/api/admin/pricing", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
+                cache: "no-store",
                 body: JSON.stringify({
                     pricingMode: form.pricingMode,
                     displayMode: form.displayMode,
                     enabled: form.enabled,
                     fixedVndPerPi:
-                        form.pricingMode === "FIXED" &&
-                        form.fixedVndPerPi.trim()
+                        form.pricingMode === "FIXED" && form.fixedVndPerPi.trim()
                             ? form.fixedVndPerPi.trim()
                             : null,
                     usdtVndRate:
-                        form.pricingMode === "OKX_REFERENCE" &&
-                        form.usdtVndRate.trim()
+                        form.pricingMode === "OKX_REFERENCE" && form.usdtVndRate.trim()
                             ? form.usdtVndRate.trim()
                             : null,
                     roundingMode: form.roundingMode || null,
                     piDecimals:
-                        form.piDecimals === ""
-                            ? null
-                            : Number(form.piDecimals),
+                        form.piDecimals === "" ? null : Number(form.piDecimals),
                     marketMaxAgeSeconds:
                         form.marketMaxAgeSeconds === ""
                             ? null
@@ -204,6 +206,9 @@ export default function AdminPricingPage() {
             const data: unknown = await response.json();
 
             if (!response.ok || !isRecord(data) || data.success !== true) {
+                versionConflict =
+                    isRecord(data) && data.code === "VERSION_CONFLICT";
+
                 throw new Error(
                     isRecord(data) && typeof data.message === "string"
                         ? data.message
@@ -214,18 +219,32 @@ export default function AdminPricingPage() {
             setNotice("Đã lưu cấu hình giá toàn hệ thống.");
             await loadSettings();
         } catch (error) {
-            setErrorMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể lưu cấu hình giá.",
-            );
+            if (versionConflict) {
+                try {
+                    await loadSettings();
+                    setErrorMessage(
+                        "Cấu hình đã thay đổi ở phiên khác. Hệ thống đã tải lại cấu hình mới nhất; vui lòng kiểm tra lại trước khi lưu tiếp.",
+                    );
+                } catch {
+                    setErrorMessage(
+                        "Cấu hình đã thay đổi ở phiên khác nhưng không thể tải lại. Vui lòng tải lại trang trước khi tiếp tục.",
+                    );
+                }
+            } else {
+                setErrorMessage(
+                    error instanceof Error
+                        ? error.message
+                        : "Không thể lưu cấu hình giá.",
+                );
+            }
         } finally {
+            operationLockRef.current = false;
             setIsBusy(false);
         }
     }
 
     async function refreshOkxRate() {
-        if (isBusy) return;
+        if (isBusy || operationLockRef.current) return;
 
         const confirmed = window.confirm(
             "Anh có chắc chắn muốn lấy tỷ giá PI-USDT mới nhất từ OKX và lưu vào hệ thống không?",
@@ -233,6 +252,7 @@ export default function AdminPricingPage() {
 
         if (!confirmed) return;
 
+        operationLockRef.current = true;
         setIsBusy(true);
         setErrorMessage("");
         setNotice("");
@@ -241,6 +261,7 @@ export default function AdminPricingPage() {
             const response = await fetch("/api/admin/pricing", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
+                cache: "no-store",
                 body: JSON.stringify({}),
             });
 
@@ -263,6 +284,7 @@ export default function AdminPricingPage() {
                     : "Không thể làm mới tỷ giá OKX.",
             );
         } finally {
+            operationLockRef.current = false;
             setIsBusy(false);
         }
     }
