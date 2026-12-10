@@ -1,6 +1,8 @@
+
 import vinextWorker from "vinext/server/fetch-handler";
 import { purgeExpiredDemandRegistrations } from "../lib/registration/retention";
 import { purgeExpiredSupportCases } from "../lib/support/retention";
+import { purgeExpiredAIConversations } from "../lib/ai/retention";
 
 interface WorkerEnvironment {
     YEUPI_DB: D1Database;
@@ -40,18 +42,31 @@ export default {
         const purge = Promise.all([
             purgeExpiredDemandRegistrations(env.YEUPI_DB),
             purgeExpiredSupportCases(env.YEUPI_DB),
+            purgeExpiredAIConversations(env.YEUPI_DB),
         ]).then(
-            ([registrationsDeleted, supportCasesDeleted]) => {
+            ([
+                registrationsDeleted,
+                supportCasesDeleted,
+                aiConversationsDeleted,
+            ]) => {
                 console.info(
                     "Scheduled retention purge completed.",
-                    { registrationsDeleted, supportCasesDeleted },
+                    {
+                        registrationsDeleted,
+                        supportCasesDeleted,
+                        aiConversationsDeleted,
+                    },
                 );
             },
             (error: unknown) => {
-                console.error("Scheduled retention purge failed:", error);
+                console.error(
+                    "Scheduled retention purge failed:",
+                    error,
+                );
                 throw error;
             },
         );
+
         context.waitUntil(purge);
     },
 };
