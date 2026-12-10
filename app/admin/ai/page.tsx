@@ -1,28 +1,25 @@
-
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import AIChatPanel from "@/components/ai/ai-chat-panel";
 
 interface AdminAIStatus {
-    enabled: false;
-    code: "AI_ADMIN_DISABLED";
+    enabled: boolean;
+    code: string;
     message: string;
+    provider?: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-    return (
-        typeof value === "object" &&
-        value !== null &&
-        !Array.isArray(value)
-    );
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isAdminAIStatus(value: unknown): value is AdminAIStatus {
     return (
         isRecord(value) &&
         value.success === true &&
-        value.enabled === false &&
-        value.code === "AI_ADMIN_DISABLED" &&
+        typeof value.enabled === "boolean" &&
+        typeof value.code === "string" &&
         typeof value.message === "string"
     );
 }
@@ -45,7 +42,6 @@ export default function AdminAIPage() {
                 method: "GET",
                 cache: "no-store",
             });
-
             const data: unknown = await response.json();
 
             if (
@@ -54,11 +50,15 @@ export default function AdminAIPage() {
                 data.code === "STEP_UP_REQUIRED_OR_FORBIDDEN"
             ) {
                 setStepUpRequired(true);
+                setVerified(false);
                 setStatus(null);
                 return;
             }
 
-            if (!response.ok || !isAdminAIStatus(data)) {
+            if (
+                !isAdminAIStatus(data) ||
+                (!response.ok && data.code !== "AI_ADMIN_DISABLED" && data.code !== "GEMINI_REQUIRED")
+            ) {
                 throw new Error(
                     isRecord(data) && typeof data.message === "string"
                         ? data.message
@@ -71,9 +71,7 @@ export default function AdminAIPage() {
             setVerified(true);
         } catch (error) {
             setErrorMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Không thể tải trạng thái AI quản trị.",
+                error instanceof Error ? error.message : "Không thể tải trạng thái AI quản trị.",
             );
         } finally {
             setIsLoading(false);
@@ -84,16 +82,9 @@ export default function AdminAIPage() {
         void loadStatus();
     }, [loadStatus]);
 
-    async function handleStepUp(event: React.FormEvent<HTMLFormElement>) {
+    async function handleStepUp(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-
-        if (
-            !stepUpPassword ||
-            stepUpPassword.length > 128 ||
-            isVerifying
-        ) {
-            return;
-        }
+        if (!stepUpPassword || stepUpPassword.length > 128 || isVerifying) return;
 
         setIsVerifying(true);
         setErrorMessage("");
@@ -101,15 +92,10 @@ export default function AdminAIPage() {
         try {
             const response = await fetch("/api/admin/ai/step-up", {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
+                headers: { "Content-Type": "application/json" },
                 cache: "no-store",
-                body: JSON.stringify({
-                    stepUpPassword,
-                }),
+                body: JSON.stringify({ stepUpPassword }),
             });
-
             const data: unknown = await response.json();
 
             if (!response.ok || !isRecord(data) || data.success !== true) {
@@ -122,13 +108,10 @@ export default function AdminAIPage() {
 
             setStepUpPassword("");
             setStepUpRequired(false);
-
             await loadStatus();
         } catch (error) {
             setErrorMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Xác thực bảo mật không thành công.",
+                error instanceof Error ? error.message : "Xác thực bảo mật không thành công.",
             );
         } finally {
             setIsVerifying(false);
@@ -137,7 +120,7 @@ export default function AdminAIPage() {
 
     return (
         <main className="min-h-screen bg-[#F7F4FA] px-4 py-8 pb-24 text-[#292238] sm:py-12">
-            <div className="mx-auto max-w-3xl">
+            <div className="mx-auto max-w-5xl">
                 <a
                     href="/account"
                     className="inline-flex items-center gap-2 text-sm font-bold text-[#302052] hover:text-[#8C641F]"
@@ -149,106 +132,86 @@ export default function AdminAIPage() {
                     <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#FFF0CC]">
                         TRUNG TÂM QUẢN TRỊ
                     </p>
-
                     <h1 className="mt-3 text-2xl font-black sm:text-3xl">
                         Trợ lý AI quản trị
                     </h1>
-
-                    <p className="mt-2 text-sm leading-6 text-white/85">
-                        AI chỉ hỗ trợ soạn thảo và đề xuất. Super Admin
-                        giữ quyền quyết định cuối cùng; AI không được tự
-                        xuất bản hoặc thực hiện hành động quản trị.
+                    <p className="mt-2 max-w-2xl text-sm leading-6 text-white/85">
+                        Google Gemini hỗ trợ phân tích, tổng hợp, soạn thảo và đề xuất
+                        phương án. Super Admin giữ quyền quyết định cuối cùng.
+                        AI không tự thực hiện thao tác quản trị.
                     </p>
                 </header>
 
-                <section
-                    className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm sm:p-8"
-                    aria-live="polite"
-                >
-                    {isLoading && (
-                        <p className="text-sm text-[#625D70]">
-                            Đang kiểm tra trạng thái...
-                        </p>
-                    )}
+                <section className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-5 shadow-sm sm:p-6" aria-live="polite">
+                    {isLoading && <p className="text-sm text-[#625D70]">Đang kiểm tra quyền Super Admin và Step-up...</p>}
 
                     {!isLoading && stepUpRequired && !verified && (
                         <div>
-                            <h2 className="text-lg font-extrabold text-[#302052]">
-                                Xác thực bảo mật Super Admin
-                            </h2>
-
+                            <h2 className="font-extrabold text-[#302052]">Xác thực bảo mật Super Admin</h2>
                             <p className="mt-2 text-sm leading-6 text-[#625D70]">
-                                Vui lòng nhập lại mật khẩu tài khoản để
-                                xác thực quyền truy cập AI quản trị.
-                                Phiên xác thực có hiệu lực trong 10 phút.
+                                Nhập lại mật khẩu tài khoản để xác thực quyền sử dụng AI quản trị.
+                                Phiên Step-up có hiệu lực trong 10 phút.
                             </p>
-
-                            <form
-                                onSubmit={handleStepUp}
-                                className="mt-5 space-y-4"
-                            >
-                                <div>
-                                    <label
-                                        htmlFor="step-up-password"
-                                        className="mb-2 block text-sm font-bold text-[#302052]"
-                                    >
-                                        Mật khẩu tài khoản
-                                    </label>
-
-                                    <input
-                                        id="step-up-password"
-                                        type="password"
-                                        autoComplete="current-password"
-                                        maxLength={128}
-                                        required
-                                        value={stepUpPassword}
-                                        onChange={(event) =>
-                                            setStepUpPassword(event.target.value)
-                                        }
-                                        className="w-full rounded-xl border border-[#D8D0E4] px-4 py-3 text-sm outline-none focus:border-[#60468E] focus:ring-2 focus:ring-[#60468E]/20"
-                                        placeholder="Nhập mật khẩu Super Admin"
-                                    />
-                                </div>
-
+                            <form onSubmit={handleStepUp} className="mt-4 flex flex-col gap-3 sm:flex-row">
+                                <label className="sr-only" htmlFor="admin-ai-step-up">Mật khẩu tài khoản</label>
+                                <input
+                                    id="admin-ai-step-up"
+                                    type="password"
+                                    autoComplete="current-password"
+                                    maxLength={128}
+                                    required
+                                    value={stepUpPassword}
+                                    onChange={(event) => setStepUpPassword(event.target.value)}
+                                    placeholder="Mật khẩu Super Admin"
+                                    className="min-w-0 flex-1 rounded-xl border border-[#D8D0E4] px-4 py-3 text-sm outline-none focus:border-[#60468E] focus:ring-2 focus:ring-[#60468E]/15"
+                                />
                                 <button
                                     type="submit"
-                                    disabled={
-                                        isVerifying ||
-                                        stepUpPassword.length === 0
-                                    }
-                                    className="w-full rounded-xl bg-[#302052] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#49316F] disabled:cursor-not-allowed disabled:opacity-50"
+                                    disabled={isVerifying || !stepUpPassword}
+                                    className="rounded-xl bg-[#302052] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                    {isVerifying
-                                        ? "Đang xác thực..."
-                                        : "Xác thực và tiếp tục"}
+                                    {isVerifying ? "Đang xác thực..." : "Xác thực"}
                                 </button>
                             </form>
                         </div>
                     )}
 
                     {!isLoading && status && verified && (
-                        <div role="status">
-                            <h2 className="text-lg font-extrabold text-[#302052]">
-                                Trợ lý AI hiện chưa được bật
-                            </h2>
-
-                            <p className="mt-2 text-sm leading-6 text-[#625D70]">
-                                {status.message} Chưa có nội dung quản trị
-                                nào được gửi đến nhà cung cấp AI.
-                            </p>
-
-                            <p className="mt-4 text-xs font-semibold text-amber-700">
-                                Phiên xác thực Step-up có thời hạn 10 phút.
-                            </p>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="font-extrabold text-[#302052]">
+                                    {status.enabled ? "AI quản trị đã sẵn sàng" : "AI quản trị chưa sẵn sàng"}
+                                </h2>
+                                <p className="mt-1 text-sm text-[#625D70]">{status.message}</p>
+                            </div>
+                            <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+                                status.enabled ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-800"
+                            }`}>
+                                {status.enabled ? "ĐÃ SẴN SÀNG" : "CHƯA SẴN SÀNG"}
+                            </span>
                         </div>
                     )}
 
                     {!isLoading && errorMessage && (
-                        <p className="mt-3 text-sm text-red-700" role="alert">
-                            {errorMessage}
-                        </p>
+                        <p className="mt-3 text-sm text-red-700" role="alert">{errorMessage}</p>
                     )}
                 </section>
+
+                {!isLoading && status?.enabled && verified && (
+                    <AIChatPanel
+                        endpoint="/api/admin/ai/chat"
+                        actorLabel="Super Admin"
+                        assistantTitle="Trợ lý AI quản trị"
+                        placeholder="Ví dụ: Hãy phân tích các ưu tiên cần triển khai tiếp theo cho Pi Market..."
+                        welcomeMessage="Tôi có thể hỗ trợ Super Admin phân tích, tổng hợp dữ liệu được cung cấp, soạn thảo kế hoạch và đề xuất phương án quản trị."
+                        onStepUpRequired={() => { void loadStatus(); }}
+                    />
+                )}
+
+                <p className="mt-4 text-xs leading-5 text-[#81798D]">
+                    Không nhập mật khẩu, mã OTP, API key hoặc dữ liệu bí mật vào hội thoại.
+                    Mọi quyết định và thao tác quản trị vẫn do Super Admin trực tiếp thực hiện.
+                </p>
             </div>
         </main>
     );

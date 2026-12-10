@@ -1,5 +1,6 @@
 
 import { env } from "cloudflare:workers";
+
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
 import {
     getActiveSellerShopId,
@@ -12,6 +13,12 @@ import {
     getAIProviderName,
 } from "@/lib/ai/provider-factory";
 import { isAIEnabledOnServer } from "@/lib/ai/server-config";
+
+import {
+    createAIConversation,
+    saveAIConversationMessage,
+} from "@/lib/ai/conversation-store";
+
 import {
     getAIUsageSnapshot,
     reserveAIUsage,
@@ -35,6 +42,9 @@ function jsonResponse(
     });
 }
 
+/**
+ * Xác thực tài khoản và gian hàng Seller.
+ */
 async function authenticateSeller(request: Request) {
     const principal = await getAuthenticatedPrincipal(
         env.YEUPI_DB,
@@ -72,7 +82,10 @@ async function authenticateSeller(request: Request) {
             };
         }
 
-        console.error("Seller AI authorization failed.", error);
+        console.error(
+            "Seller AI authorization failed.",
+            error,
+        );
 
         return {
             error: jsonResponse({
@@ -84,11 +97,18 @@ async function authenticateSeller(request: Request) {
     }
 }
 
-export async function GET(request: Request): Promise<Response> {
+/**
+ * Kiểm tra trạng thái trợ lý AI Seller.
+ */
+export async function GET(
+    request: Request,
+): Promise<Response> {
     try {
         const auth = await authenticateSeller(request);
 
-        if (auth.error) return auth.error;
+        if (auth.error) {
+            return auth.error;
+        }
 
         const enabled =
             isAIEnabledOnServer() &&
@@ -108,7 +128,10 @@ export async function GET(request: Request): Promise<Response> {
             },
         });
     } catch (error) {
-        console.error("Seller AI status failed.", error);
+        console.error(
+            "Seller AI status failed.",
+            error,
+        );
 
         return jsonResponse({
             success: false,
@@ -118,21 +141,27 @@ export async function GET(request: Request): Promise<Response> {
     }
 }
 
-export async function POST(request: Request): Promise<Response> {
+/**
+ * Gửi câu hỏi đến Gemini và lưu lịch sử hội thoại.
+ */
+export async function POST(
+    request: Request,
+): Promise<Response> {
     try {
         // 1. Xác thực tài khoản và gian hàng.
         const auth = await authenticateSeller(request);
 
-        if (auth.error) return auth.error;
+        if (auth.error) {
+            return auth.error;
+        }
 
         const { principal } = auth;
 
-        // 2. Chỉ cho phép Google Gemini.
-        // Không tự chuyển sang nhà cung cấp trả phí.
+        // 2. Chỉ sử dụng Google Gemini.
         if (getAIProviderName() !== "google") {
             return jsonResponse({
                 success: false,
-                code: "FREE_PROVIDER_REQUIRED",
+                code: "GEMINI_REQUIRED",
                 message: "Hệ thống hiện chỉ cho phép sử dụng Google Gemini.",
             }, 503);
         }
@@ -145,7 +174,7 @@ export async function POST(request: Request): Promise<Response> {
             }, 503);
         }
 
-        // 3. Đọc nội dung yêu cầu.
+        // 3. Đọc dữ liệu yêu cầu.
         let body: Record<string, unknown>;
 
         try {
@@ -170,13 +199,28 @@ export async function POST(request: Request): Promise<Response> {
             }, 400);
         }
 
+        if (
+            body.conversationId !== undefined &&
+            (
+                typeof body.conversationId !== "string" ||
+                !body.conversationId.trim() ||
+                body.conversationId.length > 100
+            )
+        ) {
+            return jsonResponse({
+                success: false,
+                code: "INVALID_CONVERSATION_ID",
+                message: "Mã cuộc trò chuyện không hợp lệ.",
+            }, 400);
+        }
+
         const conversationId =
             typeof body.conversationId === "string"
-                ? body.conversationId
+                ? body.conversationId.trim()
                 : undefined;
 
         // 4. Tạo ngữ cảnh từ tài khoản đã xác thực.
-        // Không nhận userId hoặc permissions từ trình duyệt.
+        // Không tin userId hoặc permissions do trình duyệt gửi lên.
         const context: AIUserContext = {
             userId: principal.userId,
             assistantType: "seller",
@@ -185,18 +229,18 @@ export async function POST(request: Request): Promise<Response> {
 
         const aiRequest: AIRequest = {
             assistantType: "seller",
-            message: body.message,
+            message: body.message.trim(),
             conversationId,
         };
 
-        // 5. Lấy thống kê sử dụng hiện tại từ D1.
+        // 5. Lấy thống kê sử dụng từ D1.
         const snapshot = await getAIUsageSnapshot(
             env.YEUPI_DB,
             principal.userId,
             "seller",
         );
 
-        // 6. Đặt trước một lượt sử dụng trong D1.
+        // 6. Đặt trước một lượt sử dụng.
         const reservation = await reserveAIUsage(
             env.YEUPI_DB,
             principal.userId,
@@ -219,16 +263,73 @@ export async function POST(request: Request): Promise<Response> {
             }, status);
         }
 
-        // 7. Gọi bộ xử lý AI.
+        // 7. Gọi Core.
+        // Core tự kiểm tra quyền sở hữu cuộc trò chuyện
+        // và đọc tối đa 50 tin nhắn gần nhất từ D1.
         const result = await runAICore({
             request: aiRequest,
             context,
             provider: createAIProvider(),
             usageSnapshot: snapshot,
+            db: env.YEUPI_DB,
         });
 
-        // 8. Ghi nhận số token thực tế nếu AI xử lý thành công.
-        if (result.success && reservation.reservationId) {
+        if (!result.success) {
+            return jsonResponse({
+                success: false,
+                code: "GEMINI_REQUEST_FAILED",
+                message: result.message,
+                conversationId,
+            }, 502);
+        }
+
+        // 8. Xác định cuộc trò chuyện.
+        // Nếu là yêu cầu đầu tiên, tạo cuộc trò chuyện
+        // sau khi Gemini đã trả lời thành công.
+        let finalConversationId = conversationId;
+
+        if (!finalConversationId) {
+            const conversation = await createAIConversation(
+                env.YEUPI_DB,
+                {
+                    userId: principal.userId,
+                    assistantType: "seller",
+                },
+            );
+
+            finalConversationId = conversation.id;
+        }
+
+        // 9. Lưu câu hỏi và câu trả lời vào D1.
+        // Chỉ lưu dữ liệu theo tài khoản Seller đã xác thực.
+        await saveAIConversationMessage(
+            env.YEUPI_DB,
+            {
+                userId: principal.userId,
+                assistantType: "seller",
+                conversationId: finalConversationId,
+                role: "user",
+                content: body.message.trim(),
+            },
+        );
+
+        await saveAIConversationMessage(
+            env.YEUPI_DB,
+            {
+                userId: principal.userId,
+                assistantType: "seller",
+                conversationId: finalConversationId,
+                role: "assistant",
+                content: result.message,
+                provider: result.provider ?? "google",
+                model: result.model,
+                inputTokens: result.usage?.inputTokens,
+                outputTokens: result.usage?.outputTokens,
+            },
+        );
+
+        // 10. Cập nhật thống kê token thực tế.
+        if (reservation.reservationId) {
             const completed = await completeAIUsage(
                 env.YEUPI_DB,
                 reservation.reservationId,
@@ -243,22 +344,25 @@ export async function POST(request: Request): Promise<Response> {
             }
         }
 
-        // 9. Trả kết quả cho giao diện.
+        // 11. Trả kết quả.
         return jsonResponse({
-            success: result.success,
+            success: true,
             message: result.message,
-            conversationId: result.conversationId,
-            provider: result.provider,
+            conversationId: finalConversationId,
+            provider: "google",
             model: result.model,
             usage: result.usage,
             limits: {
                 requestsPerDay: 200,
                 requestsPerMinute: 10,
             },
-        }, result.success ? 200 : 502);
+        });
 
     } catch (error) {
-        console.error("Seller AI request failed.", error);
+        console.error(
+            "Seller AI request failed.",
+            error,
+        );
 
         return jsonResponse({
             success: false,

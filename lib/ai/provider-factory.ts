@@ -7,20 +7,12 @@ import type {
 } from "./types";
 
 import { GoogleAIProvider } from "./providers/google";
-import { OpenAIProvider } from "./providers/openai";
 
-export type AIProviderName =
-    | "openai"
-    | "dola"
-    | "anthropic"
-    | "google"
-    | "custom"
-    | "none";
+export type AIProviderName = "google" | "none";
 
 interface AIEnvironment {
     AI_PROVIDER?: string;
     GEMINI_API_KEY?: string;
-    OPENAI_API_KEY?: string;
 }
 
 class UnconfiguredAIProvider implements AIProvider {
@@ -32,57 +24,40 @@ class UnconfiguredAIProvider implements AIProvider {
 }
 
 /**
- * Google Gemini là nhà cung cấp mặc định.
- * Không tự động chuyển sang API trả phí.
+ * Pi Market hiện chỉ sử dụng Google Gemini.
+ * Không hỗ trợ tự động chuyển sang nhà cung cấp khác.
  */
 export function getAIProviderName(): AIProviderName {
     const runtimeEnv = env as unknown as AIEnvironment;
     const configured = runtimeEnv.AI_PROVIDER?.trim().toLowerCase();
 
-    if (!configured) {
+    if (!configured || configured === "google") {
         return "google";
     }
 
-    const supported: AIProviderName[] = [
-        "openai",
-        "dola",
-        "anthropic",
-        "google",
-        "custom",
-        "none",
-    ];
-
-    return supported.includes(configured as AIProviderName)
-        ? configured as AIProviderName
-        : "none";
+    return "none";
 }
 
+/**
+ * Chỉ khởi tạo Google Gemini.
+ */
 export function createAIProvider(): AIProvider {
-    const runtimeEnv = env as unknown as AIEnvironment;
-
-    switch (getAIProviderName()) {
-        case "google":
-            return new GoogleAIProvider();
-
-        case "openai":
-            return new OpenAIProvider();
-
-        default:
-            return new UnconfiguredAIProvider();
+    if (getAIProviderName() === "google") {
+        return new GoogleAIProvider();
     }
+
+    return new UnconfiguredAIProvider();
 }
 
+/**
+ * Kiểm tra sự tồn tại của Gemini API key.
+ * Không xác minh API key có hoạt động hay không.
+ */
 export function isAIProviderConfigured(): boolean {
     const runtimeEnv = env as unknown as AIEnvironment;
 
-    switch (getAIProviderName()) {
-        case "google":
-            return Boolean(runtimeEnv.GEMINI_API_KEY?.trim());
-
-        case "openai":
-            return Boolean(runtimeEnv.OPENAI_API_KEY?.trim());
-
-        default:
-            return false;
-    }
+    return (
+        getAIProviderName() === "google" &&
+        Boolean(runtimeEnv.GEMINI_API_KEY?.trim())
+    );
 }
