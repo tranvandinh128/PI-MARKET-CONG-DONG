@@ -358,6 +358,32 @@ export async function saveGlobalPricingSettings(
 ): Promise<void> {
     validateInput(input);
 
+    // Read the current row before deciding whether this request is a no-op.
+    // A stale form must never be treated as a successful no-op.
+    const current = await getSettingsRow(db);
+    if (current.version !== input.version) {
+        throw new PricingSettingsError(
+            "version_conflict",
+            "Cấu hình đã được thay đổi ở phiên khác. Hãy tải lại trước khi lưu.",
+        );
+    }
+
+    const hasChanges =
+        current.pricing_mode !== input.pricingMode ||
+        current.display_mode !== input.displayMode ||
+        current.is_enabled !== Number(input.enabled) ||
+        current.fixed_vnd_per_pi !== input.fixedVndPerPi ||
+        current.usdt_vnd_rate !== input.usdtVndRate ||
+        current.rounding_mode !== input.roundingMode ||
+        current.pi_decimals !== input.piDecimals ||
+        current.market_max_age_seconds !== input.marketMaxAgeSeconds;
+
+    // Do not update the row for an unchanged configuration. This avoids
+    // incrementing version and firing the database audit trigger needlessly.
+    if (!hasChanges) {
+        return;
+    }
+
     if (input.enabled && input.pricingMode === "OKX_REFERENCE") {
         const snapshot = await getLatestMarketSnapshot(db);
         if (
