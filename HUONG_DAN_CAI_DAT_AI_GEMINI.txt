@@ -1,0 +1,61 @@
+PI MARKET CONG DONG - GOI SUA AI GOOGLE GEMINI
+================================================
+
+1. Giai nen goi nay.
+2. Copy cac thu muc/tep trong goi vao thu muc goc cua du an
+   PI-MARKET-CONG-DONG-main tren may tinh. Cho phep ghi de cac tep trung ten.
+
+Cac tep duoc sua:
+- lib/ai/server-config.ts
+- lib/ai/provider-registry.ts
+- lib/ai/providers/google.ts
+- app/account/seller/ai/page.tsx
+- tests/ai-access-control.test.mjs
+
+Tep duoc bo sung:
+- app/api/seller/ai/chat/route.ts
+- tests/fixtures/cloudflare-workers.mjs
+
+3. Cau hinh Cloudflare Worker (Production va Preview neu dang dung ca hai):
+   AI_ENABLED = true
+   AI_PROVIDER = google
+   GEMINI_MODEL = gemini-3.8-flash
+
+   GEMINI_API_KEY phai duoc them duoi dang SECRET, khong phai bien cong khai.
+   Co the dung lenh:
+   npx wrangler secret put GEMINI_API_KEY
+
+   Sau do dan Gemini API key vao cua so terminal khi Wrangler yeu cau.
+   Khong gui API key vao chat, GitHub, hoac tep ma nguon.
+
+4. Neu khong dat AI_PROVIDER, he thong mac dinh chon Google Gemini.
+   AI_ENABLED van bat buoc phai la true.
+   GEMINI_MODEL co the bo trong; mac dinh ma nguon dang su dung
+   gemini-3.8-flash.
+
+5. Migration phan quyen AI Admin:
+   - Goi nay co migrations/0018_fix_ai_admin_permission.sql.
+   - Migration nay dong bo ai.admin.use va bo sung scope global con thieu.
+   - KHONG tu dong chay migration tren D1 production.
+   - Truoc khi chay, kiem tra migration 0004 da ap dung va sao luu D1.
+   - Chi chay migration 0018 sau khi chu du an chap thuan.
+
+6. Kiem thu AI:
+   node --experimental-strip-types --test tests/ai-access-control.test.mjs tests/ai-seller-drafts.test.mjs tests/ai-hub.test.mjs
+
+7. Sau khi copy:
+   - Chay npm install neu may chua co node_modules.
+   - Chay npm run build.
+   - Deploy len Cloudflare sau khi build thanh cong va da tu kiem tra.
+
+GIOI HAN PHAM VI GOI SUA
+------------------------
+Goi nay sua nen tang Gemini va endpoint chat Seller. Cac chuc nang chat
+Seller/Admin hien co, xac thuc, phan quyen, luu hoi thoai va theo doi usage
+duoc giu lai.
+
+Chua the ket luan AI da co day du cac nghiep vu nang cao trong tai lieu
+thiet ke (phan tich anh bang upload, nhap Excel/Word, nghien cuu thi truong
+co trich dan, doc du lieu D1 de phan tich, tao va duyet noi dung CMS).
+Cac phan nay can duoc trien khai thanh tung luong rieng, khong nen coi
+AI chat tong quat la da hoan thanh chung.

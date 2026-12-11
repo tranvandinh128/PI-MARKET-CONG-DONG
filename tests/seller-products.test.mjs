@@ -59,28 +59,32 @@ function createDatabase() {
             prepare(query) {
                 const statement = sqlite.prepare(query);
 
-                return {
-                    bind(...values) {
+                // D1PreparedStatement supports first/all/run both before and
+                // after bind(). Keep the SQLite test double compatible with
+                // that API so production code can use prepare(...).first().
+                const createPreparedStatement = (values = []) => ({
+                    bind(...boundValues) {
+                        return createPreparedStatement(boundValues);
+                    },
+                    async first() {
+                        return statement.get(...values) ?? null;
+                    },
+                    async all() {
                         return {
-                            async first() {
-                                return statement.get(...values) ?? null;
-                            },
-                            async all() {
-                                return {
-                                    results: statement.all(...values),
-                                };
-                            },
-                            async run() {
-                                const result = statement.run(...values);
-                                return {
-                                    meta: {
-                                        changes: Number(result.changes),
-                                    },
-                                };
+                            results: statement.all(...values),
+                        };
+                    },
+                    async run() {
+                        const result = statement.run(...values);
+                        return {
+                            meta: {
+                                changes: Number(result.changes),
                             },
                         };
                     },
-                };
+                });
+
+                return createPreparedStatement();
             },
             async batch(statements) {
                 sqlite.exec("BEGIN");

@@ -1,3 +1,4 @@
+
 import { env } from "cloudflare:workers";
 import type {
     AIProvider,
@@ -24,35 +25,6 @@ interface GeminiResponseBody {
         candidatesTokenCount?: number;
         totalTokenCount?: number;
     };
-}
-
-interface GeminiErrorBody {
-    error?: {
-        code?: number;
-        message?: string;
-        status?: string;
-    };
-}
-
-/**
- * Truncate and redact provider error text before writing it to Worker logs.
- * Never log request headers, API keys, prompts, or complete response bodies.
- */
-function sanitizeGeminiErrorMessage(
-    value: unknown,
-    apiKey: string,
-): string | undefined {
-    if (typeof value !== "string" || !value.trim()) {
-        return undefined;
-    }
-
-    let message = value.trim();
-
-    if (apiKey) {
-        message = message.split(apiKey).join("[REDACTED]");
-    }
-
-    return message.slice(0, 1000);
 }
 
 export class GoogleAIProvider implements AIProvider {
@@ -105,26 +77,25 @@ export class GoogleAIProvider implements AIProvider {
         );
 
         if (!response.ok) {
-            let googleError: GeminiErrorBody | undefined;
-
+            // Chỉ ghi log mã HTTP và thông báo lỗi đã giới hạn độ dài.
+            // Tuyệt đối không ghi API key hoặc toàn bộ request/prompt.
+            let providerMessage = "";
             try {
-                googleError = await response.json() as GeminiErrorBody;
+                const errorBody = await response.json() as {
+                    error?: { message?: unknown; status?: unknown };
+                };
+                if (typeof errorBody.error?.message === "string") {
+                    providerMessage = errorBody.error.message.slice(0, 500);
+                }
             } catch {
-                // The provider may return a non-JSON error response.
+                // Một số lỗi gateway có thể không trả JSON.
             }
 
             console.error("Gemini API request failed.", {
-                httpStatus: response.status,
-                model,
-                googleCode: googleError?.error?.code,
-                googleStatus: googleError?.error?.status,
-                googleMessage: sanitizeGeminiErrorMessage(
-                    googleError?.error?.message,
-                    apiKey,
-                ),
+                status: response.status,
+                message: providerMessage || "No provider error message.",
             });
-
-            throw new Error("GEMINI_API_REQUEST_FAILED");
+            throw new Error(`GEMINI_API_REQUEST_FAILED_${response.status}`);
         }
 
         const data =

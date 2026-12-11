@@ -47,6 +47,9 @@ const migrationPaths = [
     "../migrations/0003_catalog_products_inventory.sql",
     "../migrations/0004_admin_governance.sql",
     "../migrations/0005_seller_application_pending_unique.sql",
+    "../migrations/0016_admin_step_up_sessions.sql",
+    "../migrations/0018_sync_ai_admin_permission_metadata.sql",
+    "../migrations/0019_add_ai_admin_global_scope.sql",
 ];
 
 function createDatabase() {
@@ -200,6 +203,7 @@ async function createAdminFixture() {
 
     return {
         ...fixture,
+        superToken,
         superPrincipal: await authenticatedPrincipal(
             fixture.d1,
             "super",
@@ -213,9 +217,10 @@ async function createAdminFixture() {
     };
 }
 
-function stepUpRequest() {
+function stepUpRequest(sessionToken) {
     return new Request("https://example.test", {
         headers: {
+            Cookie: `yeupi_session=${sessionToken}`,
             "CF-Connecting-IP": "192.0.2.10",
             "User-Agent": "governance-test",
         },
@@ -431,7 +436,7 @@ test("global pending requests are unique and rejected approvals are audited", as
             fixture.d1,
             fixture.superPrincipal,
             TEST_SUPER_ADMIN_PASSWORD,
-            stepUpRequest(),
+            stepUpRequest(fixture.superToken),
         );
         assert.deepEqual(
             pending.map((request) => request.id),
@@ -443,7 +448,7 @@ test("global pending requests are unique and rejected approvals are audited", as
                 fixture.d1,
                 fixture.superPrincipal,
                 "incorrect-password",
-                stepUpRequest(),
+                stepUpRequest(fixture.superToken),
             ),
             (error) => error instanceof StepUpAuthenticationError,
         );
@@ -476,7 +481,7 @@ test("global pending requests are unique and rejected approvals are audited", as
                 "rejected",
                 "Chưa đủ nhu cầu vận hành.",
                 TEST_SUPER_ADMIN_PASSWORD,
-                stepUpRequest(),
+                stepUpRequest(fixture.superToken),
             ),
             /step_up_audit_write_failed/,
         );
@@ -500,7 +505,7 @@ test("global pending requests are unique and rejected approvals are audited", as
             "rejected",
             "Chưa đủ nhu cầu vận hành.",
             TEST_SUPER_ADMIN_PASSWORD,
-            stepUpRequest(),
+            stepUpRequest(fixture.superToken),
         );
 
         assert.equal(
@@ -645,7 +650,7 @@ test("scoped grant replacement, revocation and account suspension take effect im
             "approved",
             "Phê duyệt quyền phạm vi hẹp.",
             TEST_SUPER_ADMIN_PASSWORD,
-            stepUpRequest(),
+            stepUpRequest(fixture.superToken),
         );
 
         let principal = await authenticatedPrincipal(
@@ -710,7 +715,7 @@ test("scoped grant replacement, revocation and account suspension take effect im
             "approved",
             "Phê duyệt thay thế grant cũ.",
             TEST_SUPER_ADMIN_PASSWORD,
-            stepUpRequest(),
+            stepUpRequest(fixture.superToken),
         );
 
         const grants = fixture.sqlite
@@ -742,7 +747,7 @@ test("scoped grant replacement, revocation and account suspension take effect im
             currentGrant.id,
             "Không còn nhu cầu nghiệp vụ.",
             TEST_SUPER_ADMIN_PASSWORD,
-            stepUpRequest(),
+            stepUpRequest(fixture.superToken),
         );
         principal = await authenticatedPrincipal(
             fixture.d1,
@@ -780,7 +785,7 @@ test("scoped grant replacement, revocation and account suspension take effect im
             "approved",
             "Cấp lại sau khi xem xét.",
             TEST_SUPER_ADMIN_PASSWORD,
-            stepUpRequest(),
+            stepUpRequest(fixture.superToken),
         );
 
         fixture.sqlite.prepare(

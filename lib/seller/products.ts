@@ -3,9 +3,7 @@ export interface CreateDraftProductInput {
     description: string | null;
     categoryId: string | null;
     priceVnd: number;
-    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
     piPricingMode?: ProductPiPricingMode;
-    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
     sellerFixedPricePi?: string | null;
 }
 
@@ -13,9 +11,7 @@ export interface UpdateDraftProductInput {
     productName: string;
     description: string | null;
     priceVnd: number;
-    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
     piPricingMode?: ProductPiPricingMode;
-    /** @deprecated Retained temporarily for compatibility; ignored by the server. */
     sellerFixedPricePi?: string | null;
 }
 
@@ -78,6 +74,8 @@ interface NormalizedProductInput {
     description: string | null;
     categoryId: string | null;
     priceVnd: number;
+    piPricingMode: ProductPiPricingMode;
+    sellerFixedPricePi: string | null;
 }
 
 function normalizeProductInput(
@@ -125,11 +123,46 @@ function normalizeProductInput(
         );
     }
 
+    const piPricingMode = input.piPricingMode ?? "market_reference";
+    if (
+        piPricingMode !== "market_reference" &&
+        piPricingMode !== "seller_fixed" &&
+        piPricingMode !== "both"
+    ) {
+        throw new SellerProductError(
+            "Phương thức định giá Pi không hợp lệ.",
+            "invalid_input",
+        );
+    }
+
+    let sellerFixedPricePi: string | null = null;
+    if (piPricingMode === "seller_fixed" || piPricingMode === "both") {
+        const rawFixedPrice = input.sellerFixedPricePi;
+        const fixedPrice = typeof rawFixedPrice === "string"
+            ? rawFixedPrice.trim()
+            : "";
+        if (
+            fixedPrice.length === 0 ||
+            fixedPrice.length > 30 ||
+            !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(fixedPrice) ||
+            !Number.isFinite(Number(fixedPrice)) ||
+            Number(fixedPrice) <= 0
+        ) {
+            throw new SellerProductError(
+                "Giá Pi cố định phải là số thập phân lớn hơn 0.",
+                "invalid_input",
+            );
+        }
+        sellerFixedPricePi = fixedPrice;
+    }
+
     return {
         productName,
         description,
         categoryId,
         priceVnd: input.priceVnd,
+        piPricingMode,
+        sellerFixedPricePi,
     };
 }
 
@@ -264,7 +297,7 @@ export async function createDraftProduct(
                     pi_pricing_mode, seller_fixed_price_pi
                 )
                 SELECT ?, s.id, ?, ?, ?, ?, ?, 'VND', 'draft',
-                       'market_reference', NULL
+                       ?, ?
                 FROM shops s
                 INNER JOIN users u
                     ON u.id = s.owner_user_id
@@ -298,6 +331,8 @@ export async function createDraftProduct(
                 slug,
                 normalized.description,
                 normalized.priceVnd,
+                normalized.piPricingMode,
+                normalized.sellerFixedPricePi,
                 shopId,
                 userId,
                 normalized.categoryId,
@@ -427,8 +462,8 @@ export async function updateDraftProduct(
                      product_slug = ?,
                      short_description = ?,
                      price_vnd = ?,
-                     pi_pricing_mode = 'market_reference',
-                     seller_fixed_price_pi = NULL,
+                     pi_pricing_mode = ?,
+                     seller_fixed_price_pi = ?,
                      product_status = 'draft',
                      updated_at = CURRENT_TIMESTAMP
                  WHERE id = ?
@@ -459,6 +494,8 @@ export async function updateDraftProduct(
                 slug,
                 normalized.description,
                 normalized.priceVnd,
+                normalized.piPricingMode,
+                normalized.sellerFixedPricePi,
                 productId,
                 shopId,
                 userId,

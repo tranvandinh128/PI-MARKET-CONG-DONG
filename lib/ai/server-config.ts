@@ -38,28 +38,22 @@ function readInteger(
     min: number,
     max: number,
 ): number {
-    if (!value) {
-        return defaultValue;
-    }
+    if (!value) return defaultValue;
 
     const parsed = Number.parseInt(value, 10);
 
-    if (!Number.isFinite(parsed)) {
-        return defaultValue;
-    }
+    if (!Number.isFinite(parsed)) return defaultValue;
 
     return Math.min(max, Math.max(min, parsed));
 }
 
-/**
- * Pi Market hiện chỉ sử dụng Google Gemini.
- * Không tự động chuyển sang nhà cung cấp AI khác.
- */
 function readProvider(
     value: string | undefined,
 ): AIProviderName {
     const configured = value?.trim().toLowerCase();
 
+    // Pi Market currently supports Gemini only. Any other configured
+    // provider is treated as unconfigured instead of silently falling back.
     if (!configured || configured === "google") {
         return "google";
     }
@@ -68,9 +62,9 @@ function readProvider(
 }
 
 /**
- * Đọc cấu hình AI phía máy chủ.
- * AI chỉ hoạt động khi AI_ENABLED được bật,
- * Provider là Google và có Gemini API key.
+ * Cấu hình AI phía máy chủ.
+ * Mặc định ưu tiên Google Gemini.
+ * AI chỉ hoạt động khi AI_ENABLED được bật.
  */
 export function getAIServerConfig(): AIServerConfig {
     const runtimeEnv = env as unknown as AIEnvironment;
@@ -94,15 +88,12 @@ export function getAIServerConfig(): AIServerConfig {
     };
 }
 
-/**
- * Kiểm tra AI có đủ điều kiện hoạt động trên máy chủ hay không.
- */
 export function isAIEnabledOnServer(): boolean {
     const config = getAIServerConfig();
 
     return (
         config.enabled &&
-        config.provider === "google" &&
+        config.provider !== "none" &&
         isAIProviderConfigured()
     );
 }

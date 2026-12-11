@@ -4,6 +4,13 @@ import { test } from "node:test";
 
 registerHooks({
     resolve(specifier, context, nextResolve) {
+        if (specifier === "cloudflare:workers") {
+            return {
+                url: new URL("./fixtures/cloudflare-workers.mjs", import.meta.url).href,
+                shortCircuit: true,
+            };
+        }
+
         if (specifier.startsWith("@/")) {
             return nextResolve(
                 new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href,

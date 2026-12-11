@@ -123,7 +123,7 @@ export default function SellerAIPage() {
 
                 {!isLoading && status?.enabled && (
                     <AIChatPanel
-                        endpoint="/api/seller/ai/status"
+                        endpoint="/api/seller/ai/chat"
                         actorLabel="Người bán"
                         assistantTitle="Trợ lý AI người bán"
                         placeholder="Ví dụ: Hãy viết mô tả hấp dẫn cho sản phẩm nước mắm truyền thống..."

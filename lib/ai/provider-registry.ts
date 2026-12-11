@@ -1,4 +1,3 @@
-
 import type { AIProviderName } from "./provider-factory";
 
 export interface AIProviderDefinition {
@@ -12,7 +11,9 @@ export interface AIProviderDefinition {
 }
 
 /**
- * Pi Market hiện chỉ tích hợp Google Gemini.
+ * Danh mục provider đang được ứng dụng hỗ trợ.
+ * Pi Market hiện chỉ kết nối Google Gemini; không quảng bá các adapter
+ * chưa được triển khai hoặc chưa được cho phép.
  */
 const PROVIDER_REGISTRY: AIProviderDefinition[] = [
     {
@@ -23,7 +24,7 @@ const PROVIDER_REGISTRY: AIProviderDefinition[] = [
         supportsImages: true,
         supportsStructuredOutput: true,
         description:
-            "Nhà cung cấp AI duy nhất hiện được tích hợp trong Pi Market.",
+            "Nhà cung cấp AI duy nhất đang được phép sử dụng trong Pi Market.",
     },
     {
         id: "none",
@@ -33,28 +34,25 @@ const PROVIDER_REGISTRY: AIProviderDefinition[] = [
         supportsImages: false,
         supportsStructuredOutput: false,
         description:
-            "Google Gemini chưa được cấu hình hoặc chưa sẵn sàng.",
+            "Gemini chưa được cấu hình hoặc chưa được bật trên máy chủ.",
     },
 ];
 
+/** Trả về danh mục Provider. */
 export function getAIProviderRegistry(): AIProviderDefinition[] {
-    return PROVIDER_REGISTRY.map((provider) => ({
-        ...provider,
-    }));
+    return PROVIDER_REGISTRY.map((provider) => ({ ...provider }));
 }
 
+/** Tìm Provider theo ID. */
 export function getAIProviderDefinition(
     providerId: AIProviderName,
 ): AIProviderDefinition | undefined {
-    return PROVIDER_REGISTRY.find(
-        (provider) => provider.id === providerId,
-    );
+    return PROVIDER_REGISTRY.find((provider) => provider.id === providerId);
 }
 
+/** Trả về các Provider được bật trong danh mục. */
 export function getEnabledAIProviders(): AIProviderDefinition[] {
-    return PROVIDER_REGISTRY.filter(
-        (provider) => provider.enabled,
-    ).map((provider) => ({
-        ...provider,
-    }));
+    return PROVIDER_REGISTRY
+        .filter((provider) => provider.enabled)
+        .map((provider) => ({ ...provider }));
 }
