@@ -1,4 +1,3 @@
-
 import { env } from "cloudflare:workers";
 import type {
     AIProvider,
@@ -25,6 +24,35 @@ interface GeminiResponseBody {
         candidatesTokenCount?: number;
         totalTokenCount?: number;
     };
+}
+
+interface GeminiErrorBody {
+    error?: {
+        code?: number;
+        message?: string;
+        status?: string;
+    };
+}
+
+/**
+ * Truncate and redact provider error text before writing it to Worker logs.
+ * Never log request headers, API keys, prompts, or complete response bodies.
+ */
+function sanitizeGeminiErrorMessage(
+    value: unknown,
+    apiKey: string,
+): string | undefined {
+    if (typeof value !== "string" || !value.trim()) {
+        return undefined;
+    }
+
+    let message = value.trim();
+
+    if (apiKey) {
+        message = message.split(apiKey).join("[REDACTED]");
+    }
+
+    return message.slice(0, 1000);
 }
 
 export class GoogleAIProvider implements AIProvider {
@@ -77,9 +105,25 @@ export class GoogleAIProvider implements AIProvider {
         );
 
         if (!response.ok) {
+            let googleError: GeminiErrorBody | undefined;
+
+            try {
+                googleError = await response.json() as GeminiErrorBody;
+            } catch {
+                // The provider may return a non-JSON error response.
+            }
+
             console.error("Gemini API request failed.", {
-                status: response.status,
+                httpStatus: response.status,
+                model,
+                googleCode: googleError?.error?.code,
+                googleStatus: googleError?.error?.status,
+                googleMessage: sanitizeGeminiErrorMessage(
+                    googleError?.error?.message,
+                    apiKey,
+                ),
             });
+
             throw new Error("GEMINI_API_REQUEST_FAILED");
         }
 
