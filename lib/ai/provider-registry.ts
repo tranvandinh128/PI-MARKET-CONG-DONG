@@ -12,61 +12,18 @@ export interface AIProviderDefinition {
 }
 
 /**
- * Danh mục các nhà cung cấp AI của Pi Market Cộng Đồng.
- *
- * Đây là danh mục cấu trúc.
- * Chưa kết nối API thực tế và chưa phát sinh chi phí.
+ * Pi Market hiện chỉ tích hợp Google Gemini.
  */
 const PROVIDER_REGISTRY: AIProviderDefinition[] = [
     {
-        id: "openai",
-        name: "ChatGPT (OpenAI)",
-        enabled: false,
-        supportsText: true,
-        supportsImages: true,
-        supportsStructuredOutput: true,
-        description:
-            "Nhà cung cấp AI hỗ trợ văn bản, hình ảnh và dữ liệu cấu trúc.",
-    },
-    {
-        id: "dola",
-        name: "Dola",
-        enabled: false,
-        supportsText: true,
-        supportsImages: false,
-        supportsStructuredOutput: false,
-        description:
-            "Nhà cung cấp AI Dola, chờ xác định API và khả năng tích hợp thực tế.",
-    },
-    {
-        id: "anthropic",
-        name: "Anthropic",
-        enabled: false,
-        supportsText: true,
-        supportsImages: true,
-        supportsStructuredOutput: true,
-        description:
-            "Nhà cung cấp AI hỗ trợ xử lý văn bản và hình ảnh.",
-    },
-    {
         id: "google",
-        name: "Google AI",
-        enabled: false,
+        name: "Google Gemini",
+        enabled: true,
         supportsText: true,
         supportsImages: true,
         supportsStructuredOutput: true,
         description:
-            "Nhà cung cấp AI hỗ trợ đa phương thức.",
-    },
-    {
-        id: "custom",
-        name: "Custom Provider",
-        enabled: false,
-        supportsText: true,
-        supportsImages: false,
-        supportsStructuredOutput: false,
-        description:
-            "Nhà cung cấp AI tùy chỉnh được tích hợp trong tương lai.",
+            "Nhà cung cấp AI duy nhất hiện được tích hợp trong Pi Market.",
     },
     {
         id: "none",
@@ -76,22 +33,16 @@ const PROVIDER_REGISTRY: AIProviderDefinition[] = [
         supportsImages: false,
         supportsStructuredOutput: false,
         description:
-            "Chưa có nhà cung cấp AI hoạt động.",
+            "Google Gemini chưa được cấu hình hoặc chưa sẵn sàng.",
     },
 ];
 
-/**
- * Trả về danh mục Provider.
- */
 export function getAIProviderRegistry(): AIProviderDefinition[] {
     return PROVIDER_REGISTRY.map((provider) => ({
         ...provider,
     }));
 }
 
-/**
- * Tìm Provider theo ID.
- */
 export function getAIProviderDefinition(
     providerId: AIProviderName,
 ): AIProviderDefinition | undefined {
@@ -100,9 +51,6 @@ export function getAIProviderDefinition(
     );
 }
 
-/**
- * Trả về các Provider được bật.
- */
 export function getEnabledAIProviders(): AIProviderDefinition[] {
     return PROVIDER_REGISTRY.filter(
         (provider) => provider.enabled,
