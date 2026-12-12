@@ -5,6 +5,7 @@ import {
     decideProductReview,
     listPendingProductReviews,
     ProductReviewError,
+    PRODUCT_REVIEW_AUTHORITY_USER_ID,
 } from "@/lib/catalog/product-review";
 
 function jsonResponse(
@@ -45,12 +46,15 @@ async function authorizeSuperAdmin(
             };
         }
 
-        if (!principal.isSuperAdmin) {
+        if (
+            !principal.isSuperAdmin ||
+            principal.userId !== PRODUCT_REVIEW_AUTHORITY_USER_ID
+        ) {
             return {
                 response: jsonResponse(
                     {
                         success: false,
-                        message: "Chỉ Super Admin được xét duyệt sản phẩm.",
+                        message: "Chỉ tài khoản Admin được ủy quyền duy nhất mới có quyền kiểm duyệt sản phẩm.",
                         code: "FORBIDDEN",
                     },
                     403,

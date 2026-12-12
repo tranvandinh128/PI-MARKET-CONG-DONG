@@ -1,3 +1,6 @@
+export const PRODUCT_REVIEW_AUTHORITY_USER_ID =
+    "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad";
+
 export type ProductReviewDecision = "approved" | "rejected";
 export type ProductPiPricingMode =
     | "market_reference"
