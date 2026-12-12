@@ -1,4 +1,3 @@
-
 import { env } from "cloudflare:workers";
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
 import {
@@ -147,13 +146,20 @@ export async function POST(request: Request): Promise<Response> {
         return jsonResponse({ success: true });
     } catch (error) {
         if (error instanceof ProductReviewError) {
+            const status =
+                error.code === "invalid_input"
+                    ? 400
+                    : error.code === "forbidden"
+                        ? 403
+                        : 409;
+
             return jsonResponse(
                 {
                     success: false,
                     message: error.message,
                     code: error.code.toUpperCase(),
                 },
-                error.code === "invalid_input" ? 400 : 409,
+                status,
             );
         }
 

@@ -28,10 +28,10 @@ interface MutationResult {
 }
 
 export class ProductReviewError extends Error {
-    readonly code: "invalid_input" | "not_pending";
+    readonly code: "invalid_input" | "not_pending" | "forbidden";
 
     constructor(
-        code: "invalid_input" | "not_pending",
+        code: "invalid_input" | "not_pending" | "forbidden",
         message: string,
     ) {
         super(message);
@@ -71,6 +71,21 @@ export async function decideProductReview(
     decision: ProductReviewDecision,
     reviewNote: string,
 ): Promise<void> {
+    // Enforce the single authorized reviewer at the business-logic layer too.
+    if (reviewerUserId !== PRODUCT_REVIEW_AUTHORITY_USER_ID) {
+        throw new ProductReviewError(
+            "forbidden",
+            "Tài khoản không được ủy quyền kiểm duyệt sản phẩm.",
+        );
+    }
+
+    if (typeof submissionId !== "string" || typeof reviewNote !== "string") {
+        throw new ProductReviewError(
+            "invalid_input",
+            "Quyết định hoặc lý do kiểm duyệt không hợp lệ.",
+        );
+    }
+
     const note = reviewNote.trim();
     if (
         submissionId.length === 0 ||
