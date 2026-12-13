@@ -1,3 +1,4 @@
+
 export const PRODUCT_REVIEW_AUTHORITY_USER_ID =
     "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad";
 
@@ -106,7 +107,6 @@ export async function decideProductReview(
     decision: ProductReviewDecision,
     reviewNote: string,
 ): Promise<void> {
-    // Enforce the single authorized reviewer at the business-logic layer too.
     if (reviewerUserId !== PRODUCT_REVIEW_AUTHORITY_USER_ID) {
         throw new ProductReviewError(
             "forbidden",
@@ -122,6 +122,7 @@ export async function decideProductReview(
     }
 
     const note = reviewNote.trim();
+
     if (
         submissionId.length === 0 ||
         submissionId.length > 128 ||
@@ -137,6 +138,7 @@ export async function decideProductReview(
     }
 
     let result: MutationResult;
+
     try {
         result = await db
             .prepare(

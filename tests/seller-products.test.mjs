@@ -161,18 +161,22 @@ const validProduct = {
 };
 
 function insertSuperAdmin(sqlite) {
+    const reviewerId = "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad";
+
     sqlite.prepare(
         `INSERT INTO users (id, display_name, status, email_verified)
-         VALUES ('reviewer', 'Reviewer', 'active', 1)`,
-    ).run();
+         VALUES (?, '4527caaa-054b-4ff5-ae4b-f491e2c7d0ad', 'active', 1)`,
+    ).run(reviewerId);
+
     sqlite.prepare(
         `INSERT INTO user_roles (
             id, user_id, role_id, granted_by, status, expires_at
-         ) VALUES (
-            'reviewer-role', 'reviewer', 'role_super_admin',
-            'reviewer', 'active', NULL
-         )`,
-    ).run();
+         ) VALUES (?, ?, 'role_super_admin', ?, 'active', NULL)`,
+    ).run(
+        "reviewer-role",
+        reviewerId,
+        reviewerId,
+    );
 }
 
 test("seller AI shop lookup is limited to the active authenticated owner's shop", async () => {
@@ -586,7 +590,7 @@ test("product submissions are immutable proposals and only Super Admin approval 
         await applyMigrations(fixture.sqlite);
         insertSellerShop(fixture.sqlite, "seller-one", "one");
         insertSuperAdmin(fixture.sqlite);
-        await saveGlobalPricingSettings(fixture.d1, "reviewer", {
+        await saveGlobalPricingSettings(fixture.d1, "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad", {
             pricingMode: "FIXED",
             displayMode: "BOTH",
             enabled: true,
@@ -634,7 +638,10 @@ test("product submissions are immutable proposals and only Super Admin approval 
                 "approved",
                 "Người bán không được tự duyệt.",
             ),
-            /product_review_super_admin_required/,
+            (error) =>
+                error instanceof Error &&
+                error.name === "ProductReviewError" &&
+                error.code === "forbidden",
         );
         assert.equal(
             fixture.sqlite
@@ -645,7 +652,7 @@ test("product submissions are immutable proposals and only Super Admin approval 
 
         await decideProductReview(
             fixture.d1,
-            "reviewer",
+            "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad",
             submission.submissionId,
             "approved",
             "Thông tin sản phẩm đã được kiểm tra.",
@@ -667,7 +674,7 @@ test("product submissions are immutable proposals and only Super Admin approval 
                     `SELECT COUNT(*) AS count
                      FROM privileged_operation_audit_logs
                      WHERE action_code = 'catalog.product.approve'
-                       AND actor_user_id = 'reviewer'`,
+                       AND actor_user_id = '4527caaa-054b-4ff5-ae4b-f491e2c7d0ad'`,
                 )
                 .get().count,
             1,
@@ -714,7 +721,7 @@ test("product approval and moderation audit roll back atomically", async () => {
         await applyMigrations(fixture.sqlite);
         insertSellerShop(fixture.sqlite, "seller-one", "one");
         insertSuperAdmin(fixture.sqlite);
-        await saveGlobalPricingSettings(fixture.d1, "reviewer", {
+        await saveGlobalPricingSettings(fixture.d1, "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad", {
             pricingMode: "FIXED",
             displayMode: "BOTH",
             enabled: true,
@@ -748,7 +755,7 @@ test("product approval and moderation audit roll back atomically", async () => {
         await assert.rejects(
             decideProductReview(
                 fixture.d1,
-                "reviewer",
+                "4527caaa-054b-4ff5-ae4b-f491e2c7d0ad",
                 submission.submissionId,
                 "approved",
                 "Đã kiểm tra thông tin sản phẩm.",
