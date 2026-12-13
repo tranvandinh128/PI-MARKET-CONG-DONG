@@ -64,6 +64,41 @@ export async function listPendingProductReviews(
     return result.results;
 }
 
+function mapReviewDatabaseError(error: unknown): ProductReviewError | null {
+    const message =
+        error instanceof Error ? error.message : String(error);
+
+    if (
+        message.includes("product_review_self_approval_forbidden") ||
+        message.includes("product_review_authority_required")
+    ) {
+        return new ProductReviewError(
+            "forbidden",
+            "Tài khoản không được phép tự duyệt sản phẩm của chính gian hàng mình hoặc không có thẩm quyền kiểm duyệt.",
+        );
+    }
+
+    if (
+        message.includes("product_no_longer_pending_review") ||
+        message.includes("product_review_submission_is_immutable") ||
+        message.includes("product_review_proposal_is_immutable")
+    ) {
+        return new ProductReviewError(
+            "not_pending",
+            "Hồ sơ không còn đủ điều kiện xét duyệt hoặc đã được xử lý.",
+        );
+    }
+
+    if (message.includes("invalid_product_review_decision")) {
+        return new ProductReviewError(
+            "invalid_input",
+            "Quyết định kiểm duyệt không hợp lệ.",
+        );
+    }
+
+    return null;
+}
+
 export async function decideProductReview(
     db: D1Database,
     reviewerUserId: string,
@@ -101,18 +136,25 @@ export async function decideProductReview(
         );
     }
 
-    const result = await db
-        .prepare(
-            `UPDATE product_review_submissions
-             SET status = ?,
-                 review_note = ?,
-                 reviewed_by = ?,
-                 reviewed_at = CURRENT_TIMESTAMP
-             WHERE id = ?
-               AND status = 'pending'`,
-        )
-        .bind(decision, note, reviewerUserId, submissionId)
-        .run<MutationResult>();
+    let result: MutationResult;
+    try {
+        result = await db
+            .prepare(
+                `UPDATE product_review_submissions
+                 SET status = ?,
+                     review_note = ?,
+                     reviewed_by = ?,
+                     reviewed_at = CURRENT_TIMESTAMP
+                 WHERE id = ?
+                   AND status = 'pending'`,
+            )
+            .bind(decision, note, reviewerUserId, submissionId)
+            .run<MutationResult>();
+    } catch (error) {
+        const mapped = mapReviewDatabaseError(error);
+        if (mapped) throw mapped;
+        throw error;
+    }
 
     if (result.meta.changes !== 1) {
         throw new ProductReviewError(
