@@ -27,7 +27,7 @@ export default defineConfig({
     compatibilityFlags: ["nodejs_compat"],
 
     triggers: [
-      triggers.scheduled({ schedule: "17 * * * *" }),
+      triggers.scheduled({ schedule: "* * * * *" }),
     ],
 
     observability: {

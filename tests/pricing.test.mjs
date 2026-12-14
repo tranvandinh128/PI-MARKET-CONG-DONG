@@ -35,6 +35,7 @@ const migrationPaths = [
     "../migrations/0006_shopping_cart_items.sql",
     "../migrations/0007_catalog_demo_products.sql",
     "../migrations/0008_global_pricing_settings.sql",
+    "../migrations/0022_automated_okx_market_snapshots.sql",
 ];
 
 function createDatabase() {

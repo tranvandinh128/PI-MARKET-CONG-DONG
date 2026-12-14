@@ -224,18 +224,28 @@ async function getSettingsRow(
     return settings;
 }
 
+
 async function getLatestMarketSnapshot(
     db: PricingDatabase,
 ): Promise<PricingSnapshotRow | null> {
     return db
         .prepare(
             `SELECT pi_usdt_rate, observed_at
-             FROM pricing_rate_snapshots
+             FROM (
+                 SELECT pi_usdt_rate, observed_at, id
+                 FROM pricing_rate_snapshots
+
+                 UNION ALL
+
+                 SELECT pi_usdt_rate, observed_at, id
+                 FROM pricing_market_auto_snapshots
+             )
              ORDER BY observed_at DESC, id DESC
              LIMIT 1`,
         )
         .first<PricingSnapshotRow>();
 }
+
 
 function isFresh(
     observedAt: string,
@@ -436,16 +446,25 @@ export async function saveGlobalPricingSettings(
     }
 }
 
+
+
+
 export async function recordOkxMarketRate(
     db: PricingDatabase,
     actorUserId: string,
     piUsdtRate: string,
     observedAt: string,
 ): Promise<void> {
+    const normalizedObservedAt = asIsoTimestamp(observedAt);
+    const timestamp = normalizedObservedAt
+        ? Date.parse(normalizedObservedAt)
+        : Number.NaN;
+
     if (
         !isPositiveDecimal(piUsdtRate) ||
-        !asIsoTimestamp(observedAt) ||
-        Date.parse(observedAt) > Date.now()
+        !Number.isFinite(timestamp) ||
+        timestamp <= 0 ||
+        timestamp > Date.now()
     ) {
         throw new PricingSettingsError(
             "invalid_input",
@@ -456,14 +475,18 @@ export async function recordOkxMarketRate(
     const result = await db
         .prepare(
             `INSERT INTO pricing_rate_snapshots (
-                id, instrument, pi_usdt_rate, observed_at,
-                source, created_by_user_id
-             ) VALUES (?, 'PI-USDT', ?, ?, 'OKX', ?)`,
+                id,
+                instrument,
+                pi_usdt_rate,
+                observed_at,
+                source,
+                created_by_user_id
+            ) VALUES (?, 'PI-USDT', ?, ?, 'OKX', ?)`,
         )
         .bind(
             crypto.randomUUID(),
             piUsdtRate,
-            new Date(observedAt).toISOString(),
+            normalizedObservedAt,
             actorUserId,
         )
         .run<MutationResult>();
@@ -472,6 +495,10 @@ export async function recordOkxMarketRate(
         throw new Error("OKX rate snapshot was not stored.");
     }
 }
+
+
+
+
 
 export function quoteProductPriceInPi(
     priceVnd: number,
