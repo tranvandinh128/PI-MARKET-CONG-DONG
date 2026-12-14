@@ -368,6 +368,18 @@ export async function saveGlobalPricingSettings(
 ): Promise<void> {
     validateInput(input);
 
+    // Persist only the fields that belong to the selected pricing mode.
+    // FIXED must never store OKX freshness settings; OKX must never store
+    // the fixed VND/Pi rate. This keeps the row consistent with the D1 CHECK.
+    const fixedVndPerPi =
+        input.pricingMode === "FIXED" ? input.fixedVndPerPi : null;
+    const usdtVndRate =
+        input.pricingMode === "OKX_REFERENCE" ? input.usdtVndRate : null;
+    const marketMaxAgeSeconds =
+        input.pricingMode === "OKX_REFERENCE"
+            ? input.marketMaxAgeSeconds
+            : null;
+
     // Read the current row before deciding whether this request is a no-op.
     // A stale form must never be treated as a successful no-op.
     const current = await getSettingsRow(db);
@@ -382,11 +394,11 @@ export async function saveGlobalPricingSettings(
         current.pricing_mode !== input.pricingMode ||
         current.display_mode !== input.displayMode ||
         current.is_enabled !== Number(input.enabled) ||
-        current.fixed_vnd_per_pi !== input.fixedVndPerPi ||
-        current.usdt_vnd_rate !== input.usdtVndRate ||
+        current.fixed_vnd_per_pi !== fixedVndPerPi ||
+        current.usdt_vnd_rate !== usdtVndRate ||
         current.rounding_mode !== input.roundingMode ||
         current.pi_decimals !== input.piDecimals ||
-        current.market_max_age_seconds !== input.marketMaxAgeSeconds;
+        current.market_max_age_seconds !== marketMaxAgeSeconds;
 
     // Do not update the row for an unchanged configuration. This avoids
     // incrementing version and firing the database audit trigger needlessly.
@@ -398,7 +410,7 @@ export async function saveGlobalPricingSettings(
         const snapshot = await getLatestMarketSnapshot(db);
         if (
             !snapshot ||
-            !isFresh(snapshot.observed_at, input.marketMaxAgeSeconds)
+            !isFresh(snapshot.observed_at, marketMaxAgeSeconds)
         ) {
             throw new PricingSettingsError(
                 "market_rate_unavailable",
@@ -428,11 +440,11 @@ export async function saveGlobalPricingSettings(
             input.pricingMode,
             input.displayMode,
             Number(input.enabled),
-            input.fixedVndPerPi,
-            input.usdtVndRate,
+            fixedVndPerPi,
+            usdtVndRate,
             input.roundingMode,
             input.piDecimals,
-            input.marketMaxAgeSeconds,
+            marketMaxAgeSeconds,
             actorUserId,
             input.version,
         )
