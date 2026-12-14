@@ -241,15 +241,58 @@ export async function PUT(request: Request): Promise<Response> {
             env.YEUPI_DB,
         );
 
+        if (input.version !== previousSettings.version) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message:
+                        "Cấu hình đã thay đổi ở phiên khác. Vui lòng tải lại trang.",
+                    code: "VERSION_CONFLICT",
+                },
+                409,
+            );
+        }
+
         await saveGlobalPricingSettings(
             env.YEUPI_DB,
             authorization.userId,
             input,
         );
 
+        // Đọc lại trực tiếp từ D1 để xác nhận dữ liệu đã được lưu.
         const updatedSettings = await getAdminPricingSettings(
             env.YEUPI_DB,
         );
+
+        const persistedCorrectly =
+            updatedSettings.version > previousSettings.version &&
+            updatedSettings.enabled === input.enabled &&
+            updatedSettings.pricingMode === input.pricingMode &&
+            updatedSettings.displayMode === input.displayMode &&
+            updatedSettings.fixedVndPerPi === input.fixedVndPerPi &&
+            updatedSettings.usdtVndRate === input.usdtVndRate &&
+            updatedSettings.roundingMode === input.roundingMode &&
+            updatedSettings.piDecimals === input.piDecimals &&
+            updatedSettings.marketMaxAgeSeconds ===
+            input.marketMaxAgeSeconds;
+
+        if (!persistedCorrectly) {
+            console.error("Pricing persistence verification failed:", {
+                expected: input,
+                actual: getPricingAuditConfig(updatedSettings),
+            });
+
+            return jsonResponse(
+                {
+                    success: false,
+                    message:
+                        "D1 chưa xác nhận lưu đầy đủ cấu hình giá. Hệ thống không ghi nhận thao tác thành công.",
+                    code: "PERSISTENCE_VERIFICATION_FAILED",
+                    settings: updatedSettings,
+                },
+                500,
+            );
+        }
 
         await writeSecurityAudit(
             env.YEUPI_DB,
@@ -265,6 +308,7 @@ export async function PUT(request: Request): Promise<Response> {
 
         return jsonResponse({
             success: true,
+            message: "Cấu hình giá đã được lưu và xác nhận trong D1.",
             settings: updatedSettings,
         });
     } catch (error) {

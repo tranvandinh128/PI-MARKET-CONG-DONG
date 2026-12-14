@@ -160,7 +160,9 @@ export default function AdminPricingPage() {
     ) {
         event.preventDefault();
 
-        if (!form || !settings || isBusy || operationLockRef.current) return;
+        if (!form || !settings || isBusy || operationLockRef.current) {
+            return;
+        }
 
         const confirmed = window.confirm(
             "Anh có chắc chắn muốn lưu cấu hình giá Pi mới cho toàn hệ thống không?",
@@ -173,28 +175,32 @@ export default function AdminPricingPage() {
         setErrorMessage("");
         setNotice("");
 
-        let versionConflict = false;
-
         try {
             const response = await fetch("/api/admin/pricing", {
                 method: "PUT",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                },
                 cache: "no-store",
                 body: JSON.stringify({
                     pricingMode: form.pricingMode,
                     displayMode: form.displayMode,
                     enabled: form.enabled,
                     fixedVndPerPi:
-                        form.pricingMode === "FIXED" && form.fixedVndPerPi.trim()
+                        form.pricingMode === "FIXED" &&
+                            form.fixedVndPerPi.trim()
                             ? form.fixedVndPerPi.trim()
                             : null,
                     usdtVndRate:
-                        form.pricingMode === "OKX_REFERENCE" && form.usdtVndRate.trim()
+                        form.pricingMode === "OKX_REFERENCE" &&
+                            form.usdtVndRate.trim()
                             ? form.usdtVndRate.trim()
                             : null,
                     roundingMode: form.roundingMode || null,
                     piDecimals:
-                        form.piDecimals === "" ? null : Number(form.piDecimals),
+                        form.piDecimals === ""
+                            ? null
+                            : Number(form.piDecimals),
                     marketMaxAgeSeconds:
                         form.marketMaxAgeSeconds === ""
                             ? null
@@ -205,38 +211,49 @@ export default function AdminPricingPage() {
 
             const data: unknown = await response.json();
 
-            if (!response.ok || !isRecord(data) || data.success !== true) {
-                versionConflict =
-                    isRecord(data) && data.code === "VERSION_CONFLICT";
-
+            if (
+                !response.ok ||
+                !isRecord(data) ||
+                data.success !== true ||
+                !isPricingSettings(data.settings)
+            ) {
                 throw new Error(
                     isRecord(data) && typeof data.message === "string"
                         ? data.message
-                        : "Không thể lưu cấu hình giá.",
+                        : "Không thể xác nhận cấu hình đã được lưu.",
                 );
             }
 
-            setNotice("Đã lưu cấu hình giá toàn hệ thống.");
-            await loadSettings();
-        } catch (error) {
-            if (versionConflict) {
-                try {
-                    await loadSettings();
-                    setErrorMessage(
-                        "Cấu hình đã thay đổi ở phiên khác. Hệ thống đã tải lại cấu hình mới nhất; vui lòng kiểm tra lại trước khi lưu tiếp.",
-                    );
-                } catch {
-                    setErrorMessage(
-                        "Cấu hình đã thay đổi ở phiên khác nhưng không thể tải lại. Vui lòng tải lại trang trước khi tiếp tục.",
-                    );
-                }
-            } else {
-                setErrorMessage(
-                    error instanceof Error
-                        ? error.message
-                        : "Không thể lưu cấu hình giá.",
+            const savedSettings = data.settings;
+
+            // Không báo thành công nếu trạng thái D1 không đúng với yêu cầu.
+            const verified =
+                savedSettings.enabled === form.enabled &&
+                savedSettings.pricingMode === form.pricingMode &&
+                savedSettings.displayMode === form.displayMode &&
+                savedSettings.version > settings.version;
+
+            if (!verified) {
+                throw new Error(
+                    "Dữ liệu trả về từ máy chủ chưa khớp cấu hình vừa gửi. Chưa xác nhận lưu thành công.",
                 );
             }
+
+            // Cập nhật giao diện bằng chính cấu hình máy chủ vừa xác nhận.
+            setSettings(savedSettings);
+            setForm(toForm(savedSettings));
+
+            setNotice(
+                savedSettings.enabled
+                    ? "Đã lưu và xác nhận kích hoạt giá Pi toàn hệ thống."
+                    : "Đã lưu và xác nhận tắt giá Pi toàn hệ thống.",
+            );
+        } catch (error) {
+            setErrorMessage(
+                error instanceof Error
+                    ? error.message
+                    : "Không thể lưu cấu hình giá.",
+            );
         } finally {
             operationLockRef.current = false;
             setIsBusy(false);
