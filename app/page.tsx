@@ -643,166 +643,155 @@ export default function Home() {
         </section>
 
         {/* Cộng đồng - nền tím hoàng gia */}
-        <section id="cong-dong" className="scroll-mt-28 bg-gradient-to-br from-[#24163D] via-[#302052] to-[#46316D] py-14 text-white">
+        <section id="cong-dong" className="scroll-mt-28 bg-[#F7F4FA] py-9">
           <div className="mx-auto max-w-7xl px-4 lg:px-8">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-[#F3DDAA]">KẾT NỐI</p>
-            <h2 className="mt-2 text-2xl font-black text-white sm:text-3xl">Cộng đồng Pi Market</h2>
-            <p className="mt-2 text-sm text-white/90">
-              Không gian giao lưu, trao đổi và chia sẻ giữa các thành viên.
-            </p>
-            <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                { icon: "💬", title: "Nhóm trò chuyện", text: "Không gian giao lưu và trao đổi theo chủ đề.", href: "#nhom-tro-chuyen" },
-                { icon: "✉️", title: "Tin nhắn", text: "Định hướng nhắn tin riêng giữa các thành viên.", href: "#tin-nhan" },
-                { icon: "🌐", title: "Mạng xã hội", text: "Chia sẻ nội dung, hình ảnh và kết nối cộng đồng.", href: "#cong-dong" },
-              ].map((item) => (
-                <a
-                  key={item.title}
-                  href={item.href}
-                  className="rounded-2xl border border-[#E8D9B9] bg-[#FFF0CC] p-6 shadow-lg transition hover:-translate-y-1 hover:bg-[#F5DFAE]"
-                >
-                  <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-white/80 text-3xl">{item.icon}</div>
-                  <h3 className="mt-4 font-extrabold text-[#302052]">{item.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-[#51436D]">{item.text}</p>
-                  <p className="mt-4 text-xs font-extrabold text-[#8C641F]">Tìm hiểu thêm →</p>
-                </a>
-              ))}
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">KẾT NỐI & TIỆN ÍCH</p>
+                <h2 className="mt-1 text-2xl font-black text-[#302052] sm:text-3xl">Hệ sinh thái cộng đồng Pi Market</h2>
+                <p className="mt-1 text-sm text-[#625D70]">Các tiện ích được nhóm chung tại một khu vực để trang chủ gọn hơn, vẫn giữ đầy đủ nội dung và lối truy cập.</p>
+              </div>
             </div>
-            <p className="mt-5 text-xs leading-6 text-white/80">
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <article id="nhom-tro-chuyen" className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-4 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">💬</span>
+                  <div>
+                    <h3 className="font-extrabold text-[#302052]">Nhóm trò chuyện cộng đồng</h3>
+                    <p className="text-xs text-[#A47725]">Đang trong lộ trình phát triển</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-[#625D70]">
+                  Khu vực dự kiến tổ chức các nhóm trao đổi theo chủ đề, ngành hàng,
+                  địa phương và sở thích của thành viên.
+                </p>
+                <div className="mt-3 rounded-xl bg-[#F7F4FA] p-3">
+                  <p className="text-sm font-bold text-[#302052]">Kết nối thành viên – Giao lưu – Chia sẻ</p>
+                  <p className="mt-1 text-xs leading-5 text-[#51436D]">Giao diện giới thiệu – chưa kết nối chức năng trò chuyện trực tiếp.</p>
+                </div>
+              </article>
+
+              <article id="tin-nhan" className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-4 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">✉️</span>
+                  <div>
+                    <h3 className="font-extrabold text-[#302052]">Trung tâm tin nhắn</h3>
+                    <p className="text-xs text-[#A47725]">Sẽ triển khai ở giai đoạn tiếp theo</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-[#625D70]">
+                  Khu vực trao đổi riêng giữa người mua, người bán và các thành viên trong cộng đồng Pi Market.
+                </p>
+              </article>
+
+              <article id="thien-nguyen" className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-4 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">💛</span>
+                  <div>
+                    <h3 className="font-extrabold text-[#302052]">Thiện nguyện – Lan tỏa yêu thương</h3>
+                    <p className="text-xs text-[#A47725]">Minh bạch – Tự nguyện – Trách nhiệm</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-[#625D70]">
+                  Phân hệ thiện nguyện hướng tới công khai các chiến dịch, khoản đóng góp, thu chi và báo cáo quỹ cộng đồng.
+                </p>
+                <p className="mt-2 text-xs leading-5 text-[#777184]">
+                  Số liệu quỹ và chiến dịch chỉ được hiển thị khi có dữ liệu thực tế đã được xác minh. Mọi khoản thu, chi đã xác nhận sẽ được lưu vết và điều chỉnh bằng bút toán riêng, bảo đảm khả năng kiểm tra.
+                </p>
+              </article>
+
+              <article id="phao-hoa" className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-4 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">🎆</span>
+                  <div>
+                    <h3 className="font-extrabold text-[#302052]">Đăng ký nhu cầu pháo hoa</h3>
+                    <p className="text-xs text-[#A47725]">Tiếp nhận nhu cầu</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-[#625D70]">
+                  Giai đoạn đầu chỉ tiếp nhận thông tin nhu cầu đối với sản phẩm pháo hoa hợp pháp. Đây không phải đơn đặt hàng, không xác nhận giao dịch và không phát sinh thanh toán.
+                </p>
+                <p className="mt-2 text-xs leading-5 text-[#777184]">
+                  Chỉ triển khai cung cấp hoặc giao nhận khi sản phẩm, đơn vị cung cấp và quy trình đáp ứng quy định pháp luật. Biểu mẫu đăng ký sẽ được xây dựng ở giai đoạn tiếp theo.
+                </p>
+              </article>
+
+              <article id="tin-tuc" className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-4 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">📰</span>
+                  <div>
+                    <h3 className="font-extrabold text-[#302052]">Tin tức Pi Network</h3>
+                    <p className="text-xs text-[#A47725]">Trung tâm thông tin</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-[#625D70]">
+                  Khu vực tin tức sẽ được bổ sung nguồn tin, nội dung và cơ chế cập nhật sau khi hoàn thiện phân hệ.
+                </p>
+              </article>
+
+              <article className="rounded-2xl border border-[#E5DFED] bg-[#302052] p-4 text-white shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">🌐</span>
+                  <div>
+                    <h3 className="font-extrabold">Mạng xã hội & chia sẻ</h3>
+                    <p className="text-xs text-[#F3DDAA]">Không gian cộng đồng</p>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-6 text-white/85">
+                  Không gian giao lưu, trao đổi và chia sẻ nội dung, hình ảnh giữa các thành viên trong hệ sinh thái Pi Market.
+                </p>
+                <a href="#cong-dong" className="mt-3 inline-flex text-xs font-bold text-[#FFF0CC] hover:underline">Tìm hiểu cộng đồng ↑</a>
+              </article>
+            </div>
+            <p className="mt-4 text-xs leading-5 text-[#777184]">
               Các chức năng cộng đồng và trò chuyện cần được kết nối với hệ thống dữ liệu và API trước khi hoạt động chính thức.
             </p>
           </div>
         </section>
 
-        {/* Nhóm trò chuyện - nền tím, nội dung vàng nhạt */}
-        <section id="nhom-tro-chuyen" className="scroll-mt-28 bg-[#302052] py-12 text-white">
-          <div className="mx-auto max-w-7xl px-5 lg:px-8">
-            <div className="rounded-3xl border border-white/20 bg-[#46316D] p-6 shadow-xl sm:p-9">
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#FFF0CC] text-3xl">💬</div>
-              <h2 className="mt-4 text-2xl font-black text-white">Nhóm trò chuyện cộng đồng</h2>
-              <p className="mt-3 max-w-2xl text-sm leading-7 text-white/90">
-                Khu vực dự kiến tổ chức các nhóm trao đổi theo chủ đề, ngành hàng,
-                địa phương và sở thích của thành viên.
-              </p>
-              <div className="mt-6 rounded-2xl bg-[#FFF0CC] p-5">
-                <p className="font-bold text-[#302052]">Kết nối thành viên – Giao lưu – Chia sẻ</p>
-                <p className="mt-2 text-sm leading-6 text-[#51436D]">
-                  Giao diện giới thiệu – chưa kết nối chức năng trò chuyện trực tiếp.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Tin nhắn */}
-        <section id="tin-nhan" className="scroll-mt-28 bg-white py-12">
-          <div className="mx-auto max-w-7xl px-5 lg:px-8">
-            <div className="rounded-3xl border border-[#E5DFED] bg-[#F7F4FA] p-6 sm:p-9">
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#FFF0CC] text-3xl">✉️</div>
-              <h2 className="mt-4 text-2xl font-black text-[#302052]">Trung tâm tin nhắn</h2>
-              <p className="mt-3 max-w-2xl text-sm leading-7 text-[#625D70]">
-                Khu vực trao đổi riêng giữa người mua, người bán và các thành viên trong cộng đồng Pi Market.
-              </p>
-              <p className="mt-4 text-xs text-[#777184]">Chức năng nhắn tin sẽ được triển khai ở giai đoạn tiếp theo.</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Thiện nguyện */}
-        <section id="thien-nguyen" className="scroll-mt-28 bg-[#EEE8F6] py-14">
-          <div className="mx-auto grid max-w-7xl gap-8 px-5 md:grid-cols-2 md:items-center lg:px-8">
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">CHUNG TAY VÌ CỘNG ĐỒNG</p>
-              <h2 className="mt-3 text-2xl font-black text-[#302052] sm:text-3xl">Thiện nguyện – Lan tỏa yêu thương</h2>
-              <p className="mt-4 text-sm leading-7 text-[#51436D] sm:text-base">
-                Phân hệ thiện nguyện hướng tới công khai các chiến dịch, khoản đóng góp, thu chi và báo cáo quỹ cộng đồng.
-              </p>
-              <p className="mt-3 text-xs leading-6 text-[#625D70]">
-                Số liệu quỹ và chiến dịch chỉ được hiển thị khi có dữ liệu thực tế đã được xác minh.
-              </p>
-            </div>
-            <div className="rounded-3xl border border-[#DED4EC] bg-white p-7 shadow-sm sm:p-9">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FFF0CC] text-4xl">💛</div>
-              <h3 className="mt-4 text-xl font-black text-[#302052]">Minh bạch – Tự nguyện – Trách nhiệm</h3>
-              <p className="mt-3 text-sm leading-7 text-[#625D70]">
-                Mọi khoản thu, chi đã xác nhận sẽ được lưu vết và điều chỉnh bằng bút toán riêng, bảo đảm khả năng kiểm tra.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Đăng ký nhu cầu pháo hoa */}
-        <section id="phao-hoa" className="scroll-mt-28 bg-white py-14">
-          <div className="mx-auto grid max-w-7xl gap-8 px-5 md:grid-cols-2 md:items-center lg:px-8">
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">TIẾP NHẬN NHU CẦU</p>
-              <h2 className="mt-3 text-2xl font-black text-[#302052] sm:text-3xl">Đăng ký nhu cầu pháo hoa</h2>
-              <p className="mt-4 text-sm leading-7 text-[#625D70]">
-                Giai đoạn đầu chỉ tiếp nhận thông tin nhu cầu đối với sản phẩm pháo hoa hợp pháp.
-                Đây không phải đơn đặt hàng, không xác nhận giao dịch và không phát sinh thanh toán.
-              </p>
-            </div>
-            <div className="rounded-3xl border border-[#E5DFED] bg-[#F7F4FA] p-7 sm:p-9">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FFF0CC] text-4xl">🎆</div>
-              <h3 className="mt-4 text-xl font-black text-[#302052]">Đăng ký và tra cứu nhu cầu</h3>
-              <p className="mt-3 text-sm leading-7 text-[#625D70]">
-                Chỉ triển khai cung cấp hoặc giao nhận khi sản phẩm, đơn vị cung cấp và quy trình đáp ứng quy định pháp luật.
-              </p>
-              <p className="mt-4 text-xs font-bold text-[#A47725]">Biểu mẫu đăng ký sẽ được xây dựng ở giai đoạn tiếp theo.</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Tin tức */}
-        <section id="tin-tuc" className="mx-auto max-w-7xl scroll-mt-28 px-4 py-14 lg:px-8">
-          <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">CẬP NHẬT</p>
-          <h2 className="mt-2 text-2xl font-black text-[#302052] sm:text-3xl">Tin tức Pi Network</h2>
-          <div className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 sm:p-8">
-            <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#FFF0CC] text-3xl">📰</div>
-            <h3 className="mt-4 font-bold text-[#302052]">Trung tâm thông tin</h3>
-            <p className="mt-2 text-sm leading-7 text-[#625D70]">
-              Khu vực tin tức sẽ được bổ sung nguồn tin, nội dung và cơ chế cập nhật sau khi hoàn thiện phân hệ.
-            </p>
-          </div>
-        </section>
-
-        {/* Khu vực thành viên */}
-        <section className="bg-[#EEE8F6] py-12">
+        {/* Khu vực thành viên: giữ nguyên các lối truy cập cá nhân */}
+        <section id="khu-vuc-thanh-vien" className="scroll-mt-28 bg-[#EEE8F6] py-9">
           <div className="mx-auto max-w-7xl px-4 lg:px-8">
-            <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">QUẢN LÝ CÁ NHÂN</p>
-            <h2 className="mt-2 text-2xl font-black text-[#302052] sm:text-3xl">Khu vực thành viên</h2>
-            <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-widest text-[#A47725]">QUẢN LÝ CÁ NHÂN</p>
+                <h2 className="mt-1 text-2xl font-black text-[#302052] sm:text-3xl">Trung tâm thành viên</h2>
+                <p className="mt-1 text-sm text-[#625D70]">Giỏ hàng, đơn hàng, vận chuyển và tài khoản được tập trung tại đây.</p>
+              </div>
+              <a href="/account" className="text-sm font-bold text-[#8C641F] hover:underline">Mở tài khoản →</a>
+            </div>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {accountModules.map((item) => (
                 <a
                   id={item.id}
                   key={item.id}
-                  href={item.id === "tai-khoan" ? "/account" : "#tai-khoan"}
-                  onClick={item.id === "tai-khoan" ? undefined : openAuthModal}
-                  className="scroll-mt-28 rounded-2xl border border-[#E5DFED] bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:border-[#D9AD55] hover:shadow-md"
+                  href={item.id === "tai-khoan" ? "/account" : item.id === "gio-hang" ? "/cart" : "#tai-khoan"}
+                  onClick={item.id === "tai-khoan" || item.id === "gio-hang" ? undefined : openAuthModal}
+                  className="scroll-mt-28 rounded-xl border border-[#E5DFED] bg-white p-4 shadow-sm transition hover:border-[#D9AD55] hover:shadow-md"
                 >
-                  <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#FFF0CC] text-3xl">{item.icon}</div>
-                  <h3 className="mt-3 text-sm font-extrabold text-[#302052]">{item.title}</h3>
-                  <p className="mt-2 text-xs leading-5 text-[#625D70]">{item.text}</p>
+                  <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#FFF0CC] text-2xl">{item.icon}</div>
+                  <h3 className="mt-2 text-sm font-extrabold text-[#302052]">{item.title}</h3>
+                  <p className="mt-1 text-xs leading-5 text-[#625D70]">{item.text}</p>
                 </a>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Hỗ trợ */}
-        <section id="ho-tro" className="mx-auto max-w-7xl scroll-mt-28 px-4 py-12 lg:px-8">
-          <div className="rounded-3xl bg-gradient-to-br from-[#24163D] via-[#302052] to-[#60468E] px-6 py-10 text-center text-white shadow-xl sm:px-12 sm:py-14">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FFF0CC] text-4xl">🎧</div>
-            <h2 className="mt-4 text-2xl font-black sm:text-3xl">Trung tâm hỗ trợ khách hàng</h2>
-            <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-white/90">
-              Khu vực tiếp nhận câu hỏi, yêu cầu hỗ trợ và phản hồi của thành viên Pi Market Cộng Đồng.
-            </p>
-            <p className="mt-4 text-xs font-bold text-[#FFF0CC]">Phân hệ hỗ trợ đang trong lộ trình phát triển.</p>
-            <a
-              href="/ai"
-              className="mt-5 inline-flex rounded-full border border-white/50 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/10"
-            >
-              Xem trạng thái Trợ lý AI
+        {/* Hỗ trợ khách hàng */}
+        <section id="ho-tro" className="scroll-mt-28 mx-auto max-w-7xl px-4 py-8 lg:px-8">
+          <div className="flex flex-col gap-4 rounded-2xl bg-gradient-to-br from-[#24163D] via-[#302052] to-[#60468E] p-5 text-white shadow-lg sm:flex-row sm:items-center sm:justify-between sm:px-7">
+            <div className="flex items-center gap-3">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#FFF0CC] text-2xl">🎧</span>
+              <div>
+                <h2 className="text-lg font-black sm:text-xl">Trung tâm hỗ trợ khách hàng</h2>
+                <p className="mt-1 text-xs leading-5 text-white/85">Khu vực tiếp nhận câu hỏi, yêu cầu hỗ trợ và phản hồi của thành viên Pi Market Cộng Đồng.</p>
+                <p className="mt-1 text-xs font-bold text-[#FFF0CC]">Phân hệ hỗ trợ đang trong lộ trình phát triển.</p>
+              </div>
+            </div>
+            <a href="/ai" className="inline-flex shrink-0 items-center justify-center rounded-full border border-white/50 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-white/10">
+              Xem trạng thái Trợ lý AI →
             </a>
           </div>
         </section>
