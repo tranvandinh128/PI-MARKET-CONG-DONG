@@ -176,6 +176,48 @@ export default function AdminPricingPage() {
         setNotice("");
 
         try {
+            // Đọc phiên bản mới nhất từ máy chủ để tránh gửi version cũ.
+            const latestResponse = await fetch("/api/admin/pricing", {
+                method: "GET",
+                cache: "no-store",
+            });
+
+            const latestData: unknown = await latestResponse.json();
+
+            if (
+                !latestResponse.ok ||
+                !isRecord(latestData) ||
+                latestData.success !== true ||
+                !isPricingSettings(latestData.settings)
+            ) {
+                throw new Error(
+                    isRecord(latestData) && typeof latestData.message === "string"
+                        ? latestData.message
+                        : "Không thể tải phiên bản cấu hình mới nhất.",
+                );
+            }
+
+            const latestSettings = latestData.settings;
+            setSettings(latestSettings);
+
+            const expectedFixedVndPerPi =
+                form.pricingMode === "FIXED" && form.fixedVndPerPi.trim()
+                    ? form.fixedVndPerPi.trim()
+                    : null;
+
+            const expectedUsdtVndRate =
+                form.pricingMode === "OKX_REFERENCE" && form.usdtVndRate.trim()
+                    ? form.usdtVndRate.trim()
+                    : null;
+
+            const expectedRoundingMode = form.roundingMode || null;
+            const expectedPiDecimals =
+                form.piDecimals === "" ? null : Number(form.piDecimals);
+            const expectedMarketMaxAgeSeconds =
+                form.pricingMode === "OKX_REFERENCE" && form.marketMaxAgeSeconds !== ""
+                    ? Number(form.marketMaxAgeSeconds)
+                    : null;
+
             const response = await fetch("/api/admin/pricing", {
                 method: "PUT",
                 headers: {
@@ -186,26 +228,12 @@ export default function AdminPricingPage() {
                     pricingMode: form.pricingMode,
                     displayMode: form.displayMode,
                     enabled: form.enabled,
-                    fixedVndPerPi:
-                        form.pricingMode === "FIXED" &&
-                            form.fixedVndPerPi.trim()
-                            ? form.fixedVndPerPi.trim()
-                            : null,
-                    usdtVndRate:
-                        form.pricingMode === "OKX_REFERENCE" &&
-                            form.usdtVndRate.trim()
-                            ? form.usdtVndRate.trim()
-                            : null,
-                    roundingMode: form.roundingMode || null,
-                    piDecimals:
-                        form.piDecimals === ""
-                            ? null
-                            : Number(form.piDecimals),
-                    marketMaxAgeSeconds:
-                        form.marketMaxAgeSeconds === ""
-                            ? null
-                            : Number(form.marketMaxAgeSeconds),
-                    version: settings.version,
+                    fixedVndPerPi: expectedFixedVndPerPi,
+                    usdtVndRate: expectedUsdtVndRate,
+                    roundingMode: expectedRoundingMode,
+                    piDecimals: expectedPiDecimals,
+                    marketMaxAgeSeconds: expectedMarketMaxAgeSeconds,
+                    version: latestSettings.version,
                 }),
             });
 
@@ -217,6 +245,30 @@ export default function AdminPricingPage() {
                 data.success !== true ||
                 !isPricingSettings(data.settings)
             ) {
+                if (
+                    isRecord(data) &&
+                    data.code === "VERSION_CONFLICT"
+                ) {
+                    const refreshResponse = await fetch("/api/admin/pricing", {
+                        method: "GET",
+                        cache: "no-store",
+                    });
+                    const refreshData: unknown = await refreshResponse.json();
+
+                    if (
+                        refreshResponse.ok &&
+                        isRecord(refreshData) &&
+                        refreshData.success === true &&
+                        isPricingSettings(refreshData.settings)
+                    ) {
+                        setSettings(refreshData.settings);
+                    }
+
+                    throw new Error(
+                        "Cấu hình vừa được cập nhật ở phiên khác. Phiên bản mới đã được tải; anh vui lòng kiểm tra rồi bấm Lưu lại.",
+                    );
+                }
+
                 throw new Error(
                     isRecord(data) && typeof data.message === "string"
                         ? data.message
@@ -226,27 +278,32 @@ export default function AdminPricingPage() {
 
             const savedSettings = data.settings;
 
-            // Không báo thành công nếu trạng thái D1 không đúng với yêu cầu.
+            // Đối chiếu toàn bộ giá trị đã chuẩn hóa mà máy chủ xác nhận.
             const verified =
+                savedSettings.version >= latestSettings.version &&
                 savedSettings.enabled === form.enabled &&
                 savedSettings.pricingMode === form.pricingMode &&
                 savedSettings.displayMode === form.displayMode &&
-                savedSettings.version > settings.version;
+                savedSettings.fixedVndPerPi === expectedFixedVndPerPi &&
+                savedSettings.usdtVndRate === expectedUsdtVndRate &&
+                savedSettings.roundingMode === expectedRoundingMode &&
+                savedSettings.piDecimals === expectedPiDecimals &&
+                savedSettings.marketMaxAgeSeconds === expectedMarketMaxAgeSeconds;
 
             if (!verified) {
                 throw new Error(
-                    "Dữ liệu trả về từ máy chủ chưa khớp cấu hình vừa gửi. Chưa xác nhận lưu thành công.",
+                    "Dữ liệu máy chủ trả về chưa khớp cấu hình vừa gửi. Chưa xác nhận lưu thành công.",
                 );
             }
 
-            // Cập nhật giao diện bằng chính cấu hình máy chủ vừa xác nhận.
+            // Đồng bộ cả cấu hình lẫn version theo dữ liệu máy chủ trả về.
             setSettings(savedSettings);
             setForm(toForm(savedSettings));
 
             setNotice(
                 savedSettings.enabled
-                    ? "Đã lưu và xác nhận kích hoạt giá Pi toàn hệ thống."
-                    : "Đã lưu và xác nhận tắt giá Pi toàn hệ thống.",
+                    ? "Đã lưu và xác nhận cấu hình giá Pi trên toàn hệ thống."
+                    : "Đã lưu và xác nhận tắt giá Pi trên toàn hệ thống.",
             );
         } catch (error) {
             setErrorMessage(
