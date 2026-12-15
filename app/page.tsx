@@ -45,6 +45,7 @@ interface CatalogProduct {
   product_slug: string;
   category_name: string | null;
   shop_name: string;
+  primary_image_id: string | null;
 }
 
 interface CatalogDemoProduct {
@@ -96,7 +97,9 @@ function isCatalogProduct(value: unknown): value is CatalogProduct {
     typeof value.product_slug === "string" &&
     (typeof value.category_name === "string" ||
       value.category_name === null) &&
-    typeof value.shop_name === "string"
+    typeof value.shop_name === "string" &&
+    (typeof value.primary_image_id === "string" ||
+      value.primary_image_id === null)
   );
 }
 
@@ -526,8 +529,19 @@ export default function Home() {
                     key={product.id}
                     className="overflow-hidden rounded-2xl border border-[#E5DFED] bg-white shadow-sm"
                   >
-                    <div className="flex h-36 items-center justify-center bg-[#EEE8F6] text-5xl text-[#60468E]">
-                      ◇
+                    <div className="relative flex h-36 items-center justify-center overflow-hidden bg-[#EEE8F6] text-5xl text-[#60468E]">
+                      <span aria-hidden="true">◇</span>
+                      {product.primary_image_id && (
+                        <img
+                          src={`/api/products/images/${encodeURIComponent(product.primary_image_id)}`}
+                          alt={product.product_name}
+                          loading="lazy"
+                          className="absolute inset-0 h-full w-full object-cover"
+                          onError={(event) => {
+                            event.currentTarget.style.display = "none";
+                          }}
+                        />
+                      )}
                     </div>
                     <div className="p-4 sm:p-5">
                       <span className="inline-block rounded-full bg-[#EEE8F6] px-3 py-1 text-[10px] font-extrabold text-[#302052] sm:text-xs">

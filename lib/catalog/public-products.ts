@@ -1,3 +1,4 @@
+
 import {
     quoteProductPriceInPi,
     type PublicPricingSettings,
@@ -14,6 +15,7 @@ export interface PublicProduct {
     product_slug: string;
     category_name: string | null;
     shop_name: string;
+    primary_image_id: string | null;
 }
 
 export async function listPublicProducts(
@@ -30,10 +32,27 @@ export async function listPublicProducts(
 ): Promise<PublicProduct[]> {
     const result = await db
         .prepare(
-            `SELECT p.id, p.product_name, p.short_description,
-                    p.price_vnd, p.pi_pricing_mode,
-                    p.seller_fixed_price_pi, p.product_slug, c.category_name,
-                    s.shop_name
+            `SELECT
+                p.id,
+                p.product_name,
+                p.short_description,
+                p.price_vnd,
+                p.pi_pricing_mode,
+                p.seller_fixed_price_pi,
+                p.product_slug,
+                c.category_name,
+                s.shop_name,
+                (
+                    SELECT pi.id
+                    FROM product_images pi
+                    WHERE pi.product_id = p.id
+                      AND pi.image_url LIKE 'r2://%'
+                    ORDER BY
+                        pi.is_primary DESC,
+                        pi.display_order ASC,
+                        pi.created_at ASC
+                    LIMIT 1
+                ) AS primary_image_id
              FROM products p
              INNER JOIN shops s
                 ON s.id = p.shop_id
@@ -57,8 +76,9 @@ export async function listPublicProducts(
                     p.category_id IS NULL
                     OR c.is_active = 1
                )
-             ORDER BY COALESCE(p.published_at, p.updated_at) DESC,
-                      p.id
+             ORDER BY
+                COALESCE(p.published_at, p.updated_at) DESC,
+                p.id
              LIMIT 8`,
         )
         .all<PublicProduct>();
