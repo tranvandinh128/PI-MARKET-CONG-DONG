@@ -264,17 +264,27 @@ export async function PUT(request: Request): Promise<Response> {
             env.YEUPI_DB,
         );
 
+        const versionAdvanced =
+            updatedSettings.version > previousSettings.version;
+
+        const versionUnchanged =
+            updatedSettings.version === previousSettings.version;
+
         const persistedCorrectly =
-            updatedSettings.version > previousSettings.version &&
+            (versionAdvanced || versionUnchanged) &&
             updatedSettings.enabled === input.enabled &&
             updatedSettings.pricingMode === input.pricingMode &&
             updatedSettings.displayMode === input.displayMode &&
-            updatedSettings.fixedVndPerPi === input.fixedVndPerPi &&
-            updatedSettings.usdtVndRate === input.usdtVndRate &&
+            updatedSettings.fixedVndPerPi ===
+            (input.pricingMode === "FIXED" ? input.fixedVndPerPi : null) &&
+            updatedSettings.usdtVndRate ===
+            (input.pricingMode === "OKX_REFERENCE" ? input.usdtVndRate : null) &&
             updatedSettings.roundingMode === input.roundingMode &&
             updatedSettings.piDecimals === input.piDecimals &&
             updatedSettings.marketMaxAgeSeconds ===
-            input.marketMaxAgeSeconds;
+            (input.pricingMode === "OKX_REFERENCE"
+                ? input.marketMaxAgeSeconds
+                : null);
 
         if (!persistedCorrectly) {
             console.error("Pricing persistence verification failed:", {
