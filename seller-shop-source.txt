@@ -1,0 +1,528 @@
+
+========== FILE: app\account\seller\shop\page.tsx ==========
+
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+
+interface SellerShop {
+    id: string; shop_name: string; shop_slug: string;
+    shop_description: string | null; shop_status: string; updated_at: string;
+}
+interface SetupApplication {
+    applicant_name: string; phone: string; email: string | null;
+    business_type: string; business_name: string | null;
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isSellerShop(value: unknown): value is SellerShop {
+    return isRecord(value) && typeof value.id === "string" && typeof value.shop_name === "string" &&
+        typeof value.shop_slug === "string" && (typeof value.shop_description === "string" || value.shop_description === null) &&
+        typeof value.shop_status === "string" && typeof value.updated_at === "string";
+}
+export default function SellerShopPage() {
+    const [shop, setShop] = useState<SellerShop | null>(null);
+    const [setup, setSetup] = useState<SetupApplication | null>(null);
+    const [shopName, setShopName] = useState("");
+    const [shopDescription, setShopDescription] = useState("");
+    const [province, setProvince] = useState("");
+    const [district, setDistrict] = useState("");
+    const [ward, setWard] = useState("");
+    const [streetAddress, setStreetAddress] = useState("");
+    const [isLoading, setIsLoading] = useState(true);
+    const [isSaving, setIsSaving] = useState(false);
+    const [errorMessage, setErrorMessage] = useState("");
+    const [successMessage, setSuccessMessage] = useState("");
+
+    const loadShop = useCallback(async () => {
+        setIsLoading(true); setErrorMessage("");
+        try {
+            const response = await fetch("/api/seller/shop", { method: "GET", cache: "no-store" });
+            const data: unknown = await response.json();
+            if (!response.ok || !isRecord(data) || data.success !== true) {
+                throw new Error(isRecord(data) && typeof data.message === "string" ? data.message : "KhÃ´ng thá»ƒ táº£i há»“ sÆ¡ gian hÃ ng.");
+            }
+            if (data.setupRequired === true && isRecord(data.application)) {
+                const application = data.application as unknown as SetupApplication;
+                setSetup(application); setShop(null);
+                setShopName(application.business_name?.trim() || "");
+                setSuccessMessage("");
+            } else if (isSellerShop(data.shop)) {
+                setShop(data.shop); setSetup(null);
+                setShopName(data.shop.shop_name); setShopDescription(data.shop.shop_description ?? "");
+            } else throw new Error("Dá»¯ liá»‡u gian hÃ ng tráº£ vá» khÃ´ng há»£p lá»‡.");
+        } catch (error) {
+            setShop(null); setSetup(null);
+            setErrorMessage(error instanceof Error ? error.message : "KhÃ´ng thá»ƒ táº£i há»“ sÆ¡ gian hÃ ng.");
+        } finally { setIsLoading(false); }
+    }, []);
+    useEffect(() => { void loadShop(); }, [loadShop]);
+
+    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault(); setIsSaving(true); setErrorMessage(""); setSuccessMessage("");
+        try {
+            const creating = setup !== null;
+            const response = await fetch("/api/seller/shop", {
+                method: creating ? "POST" : "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(creating
+                    ? { shopName, shopDescription, province, district, ward, streetAddress }
+                    : { shopName, shopDescription }),
+            });
+            const data: unknown = await response.json();
+            if (!response.ok || !isRecord(data) || data.success !== true) {
+                throw new Error(isRecord(data) && typeof data.message === "string" ? data.message : "KhÃ´ng thá»ƒ lÆ°u há»“ sÆ¡ gian hÃ ng.");
+            }
+            setSuccessMessage(creating ? "ÄÃ£ táº¡o vÃ  kÃ­ch hoáº¡t gian hÃ ng. Báº¡n cÃ³ thá»ƒ quáº£n lÃ½ sáº£n pháº©m." : "ÄÃ£ cáº­p nháº­t thÃ´ng tin cÃ´ng khai cá»§a gian hÃ ng.");
+            await loadShop();
+        } catch (error) { setErrorMessage(error instanceof Error ? error.message : "KhÃ´ng thá»ƒ lÆ°u há»“ sÆ¡ gian hÃ ng."); }
+        finally { setIsSaving(false); }
+    }
+    const inputClass = "w-full rounded-xl border border-[#DED4EC] px-4 py-3 font-normal outline-none focus:border-[#60468E]";
+    return (
+        <main className="min-h-screen bg-[#F7F4FA] px-4 py-8 pb-24 text-[#292238] sm:py-12">
+            <div className="mx-auto max-w-3xl">
+                <a href="/account/seller" className="inline-flex items-center gap-2 text-sm font-bold text-[#302052] hover:text-[#8C641F]">â† Trung tÃ¢m ngÆ°á»i bÃ¡n</a>
+                <header className="mt-6 rounded-3xl bg-gradient-to-br from-[#24163D] via-[#302052] to-[#60468E] p-6 text-white shadow-xl sm:p-9">
+                    <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#FFF0CC]">TRUNG TÃ‚M NGÆ¯á»œI BÃN</p>
+                    <h1 className="mt-3 text-2xl font-black sm:text-3xl">{setup ? "HoÃ n táº¥t thÃ´ng tin gian hÃ ng" : "Há»“ sÆ¡ gian hÃ ng"}</h1>
+                    <p className="mt-2 text-sm leading-6 text-white/85">{setup ? "Há»“ sÆ¡ cá»§a báº¡n Ä‘Ã£ Ä‘Æ°á»£c Super Admin cháº¥p thuáº­n. HÃ£y bá»• sung thÃ´ng tin Ä‘á»‹a chá»‰ Ä‘á»ƒ kÃ­ch hoáº¡t gian hÃ ng; khÃ´ng cáº§n Ä‘Äƒng kÃ½ hay xÃ©t duyá»‡t láº¡i." : "Quáº£n lÃ½ thÃ´ng tin cÃ´ng khai cá»§a gian hÃ ng."}</p>
+                </header>
+                <section className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm sm:p-8">
+                    {isLoading && <p className="text-sm text-[#625D70]" aria-live="polite">Äang táº£i há»“ sÆ¡ gian hÃ ngâ€¦</p>}
+                    {!isLoading && setup && <form onSubmit={handleSubmit} className="grid gap-5">
+                        <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900">Há»“ sÆ¡ Ä‘Ã£ Ä‘Æ°á»£c duyá»‡t. ThÃ´ng tin liÃªn há»‡ sáº½ Ä‘Æ°á»£c láº¥y tá»« há»“ sÆ¡ Ä‘Ã£ ná»™p.</div>
+                        <div className="grid gap-1 text-sm"><span className="font-semibold text-[#302052]">NgÆ°á»i liÃªn há»‡</span><span>{setup.applicant_name}</span><span className="text-[#625D70]">{setup.phone}{setup.email ? ` Â· ${setup.email}` : ""}</span></div>
+                        <label className="grid gap-2 text-sm font-semibold text-[#302052]">TÃªn gian hÃ ng<input required minLength={2} maxLength={120} value={shopName} onChange={e => setShopName(e.target.value)} className={inputClass} placeholder="Nháº­p tÃªn gian hÃ ng" /></label>
+                        <label className="grid gap-2 text-sm font-semibold text-[#302052]">Tá»‰nh/thÃ nh phá»‘<input required minLength={2} maxLength={120} value={province} onChange={e => setProvince(e.target.value)} className={inputClass} placeholder="VÃ­ dá»¥: Thanh HÃ³a" /></label>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <label className="grid gap-2 text-sm font-semibold text-[#302052]">Quáº­n/huyá»‡n (khÃ´ng báº¯t buá»™c)<input maxLength={120} value={district} onChange={e => setDistrict(e.target.value)} className={inputClass} /></label>
+                            <label className="grid gap-2 text-sm font-semibold text-[#302052]">PhÆ°á»ng/xÃ£ (khÃ´ng báº¯t buá»™c)<input maxLength={120} value={ward} onChange={e => setWard(e.target.value)} className={inputClass} /></label>
+                        </div>
+                        <label className="grid gap-2 text-sm font-semibold text-[#302052]">Äá»‹a chá»‰ cá»¥ thá»ƒ<input required minLength={5} maxLength={250} value={streetAddress} onChange={e => setStreetAddress(e.target.value)} className={inputClass} placeholder="Sá»‘ nhÃ , Ä‘Æ°á»ng/thÃ´n, tá»• dÃ¢n phá»‘â€¦" /></label>
+                        <label className="grid gap-2 text-sm font-semibold text-[#302052]">MÃ´ táº£ gian hÃ ng (khÃ´ng báº¯t buá»™c)<textarea maxLength={1500} rows={4} value={shopDescription} onChange={e => setShopDescription(e.target.value)} className={inputClass} /></label>
+                        <p className="text-xs leading-5 text-[#777184]">Khi hoÃ n táº¥t, há»‡ thá»‘ng táº¡o gian hÃ ng vÃ  Ä‘á»‹a chá»‰ kinh doanh máº·c Ä‘á»‹nh. TÃªn, sá»‘ Ä‘iá»‡n thoáº¡i vÃ  email liÃªn há»‡ láº¥y tá»« há»“ sÆ¡ Ä‘Ã£ Ä‘Æ°á»£c duyá»‡t.</p>
+                        {errorMessage && <p className="text-sm text-red-700" role="alert">{errorMessage}</p>}
+                        {successMessage && <p className="text-sm text-green-700" role="status">{successMessage}</p>}
+                        <button type="submit" disabled={isSaving} className="w-fit rounded-full bg-[#302052] px-6 py-3 text-sm font-bold text-white disabled:opacity-50">{isSaving ? "Äang táº¡o gian hÃ ngâ€¦" : "HoÃ n táº¥t vÃ  kÃ­ch hoáº¡t gian hÃ ng"}</button>
+                    </form>}
+                    {!isLoading && shop && <form onSubmit={handleSubmit} className="grid gap-5">
+                        <div><p className="text-xs font-semibold text-[#777184]">Tráº¡ng thÃ¡i gian hÃ ng</p><p className="mt-1 text-sm font-bold text-[#302052]">{shop.shop_status === "active" ? "Äang hoáº¡t Ä‘á»™ng" : shop.shop_status}</p></div>
+                        <label className="grid gap-2 text-sm font-semibold text-[#302052]">TÃªn gian hÃ ng<input required minLength={2} maxLength={120} value={shopName} onChange={e => setShopName(e.target.value)} className={inputClass} /></label>
+                        <label className="grid gap-2 text-sm font-semibold text-[#302052]">MÃ´ táº£ cÃ´ng khai<textarea maxLength={1500} rows={5} value={shopDescription} onChange={e => setShopDescription(e.target.value)} className={inputClass} /></label>
+                        <p className="text-xs text-[#777184]">ÄÆ°á»ng dáº«n gian hÃ ng: <span className="font-semibold">{shop.shop_slug}</span></p>
+                        {errorMessage && <p className="text-sm text-red-700" role="alert">{errorMessage}</p>}{successMessage && <p className="text-sm text-green-700" role="status">{successMessage}</p>}
+                        <button type="submit" disabled={isSaving} className="w-fit rounded-full bg-[#302052] px-6 py-3 text-sm font-bold text-white disabled:opacity-50">{isSaving ? "Äang lÆ°uâ€¦" : "LÆ°u há»“ sÆ¡"}</button>
+                    </form>}
+                    {!isLoading && !shop && !setup && <div role="alert"><p className="text-sm text-red-700">{errorMessage || "TÃ i khoáº£n chÆ°a cÃ³ há»“ sÆ¡ ngÆ°á»i bÃ¡n Ä‘Ã£ Ä‘Æ°á»£c duyá»‡t."}</p><button type="button" onClick={() => void loadShop()} className="mt-3 text-sm font-bold text-[#302052] underline">Thá»­ láº¡i</button></div>}
+                </section>
+            </div>
+        </main>
+    );
+}
+
+
+========== FILE: app\api\seller\shop\route.ts ==========
+
+import { env } from "cloudflare:workers";
+import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
+import {
+    createOwnSellerShop,
+    getOwnSellerShopProfile,
+    getOwnSellerShopSetupContext,
+    SellerShopProfileError,
+    updateOwnSellerShopProfile,
+} from "@/lib/seller/shop-profile";
+
+interface JsonBody {
+    shopName?: unknown;
+    shopDescription?: unknown;
+    province?: unknown;
+    district?: unknown;
+    ward?: unknown;
+    streetAddress?: unknown;
+}
+
+function jsonResponse(data: Record<string, unknown>, status = 200): Response {
+    return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+async function readJsonBody(request: Request): Promise<JsonBody | null> {
+    const rawLength = request.headers.get("Content-Length");
+    const length = rawLength === null ? null : Number(rawLength);
+    if (length !== null && Number.isFinite(length) && length > 8192) return null;
+    const reader = request.body?.getReader();
+    if (!reader) return null;
+    try {
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > 8192) { await reader.cancel(); return null; }
+            chunks.push(value);
+        }
+        const bytes = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+        return isRecord(body) ? body : null;
+    } catch { return null; }
+}
+async function getPrincipal(request: Request): Promise<{ userId: string } | { response: Response }> {
+    try {
+        const principal = await getAuthenticatedPrincipal(env.YEUPI_DB, request);
+        if (!principal) return { response: jsonResponse({ success: false, message: "Vui lÃ²ng Ä‘Äƒng nháº­p báº±ng tÃ i khoáº£n Ä‘ang hoáº¡t Ä‘á»™ng vÃ  Ä‘Ã£ xÃ¡c minh email.", code: "UNAUTHENTICATED" }, 401) };
+        return { userId: principal.userId };
+    } catch (error) {
+        console.error("Seller shop session check failed:", error);
+        return { response: jsonResponse({ success: false, message: "KhÃ´ng thá»ƒ xÃ¡c minh phiÃªn Ä‘Äƒng nháº­p.", code: "AUTHENTICATION_UNAVAILABLE" }, 500) };
+    }
+}
+function mapShopProfileError(error: unknown): Response {
+    if (error instanceof SellerShopProfileError) {
+        return jsonResponse({ success: false, message: error.message, code: error.code.toUpperCase() }, error.code === "no_active_shop" ? 403 : 400);
+    }
+    console.error("Seller shop profile operation failed:", error);
+    return jsonResponse({ success: false, message: "KhÃ´ng thá»ƒ xá»­ lÃ½ há»“ sÆ¡ gian hÃ ng.", code: "SELLER_SHOP_PROFILE_ERROR" }, 500);
+}
+
+export async function GET(request: Request): Promise<Response> {
+    const auth = await getPrincipal(request);
+    if ("response" in auth) return auth.response;
+    try {
+        const shop = await getOwnSellerShopProfile(env.YEUPI_DB, auth.userId);
+        return jsonResponse({ success: true, shop, setupRequired: false });
+    } catch (error) {
+        if (!(error instanceof SellerShopProfileError) || error.code !== "no_active_shop") return mapShopProfileError(error);
+        try {
+            const setup = await getOwnSellerShopSetupContext(env.YEUPI_DB, auth.userId);
+            if (setup) return jsonResponse({ success: true, shop: null, setupRequired: true, application: setup });
+        } catch (setupError) { return mapShopProfileError(setupError); }
+        return mapShopProfileError(error);
+    }
+}
+
+export async function POST(request: Request): Promise<Response> {
+    const auth = await getPrincipal(request);
+    if ("response" in auth) return auth.response;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.shopName !== "string" || typeof body.province !== "string" || typeof body.streetAddress !== "string" ||
+        !(body.shopDescription === undefined || body.shopDescription === null || typeof body.shopDescription === "string") ||
+        !(body.district === undefined || body.district === null || typeof body.district === "string") ||
+        !(body.ward === undefined || body.ward === null || typeof body.ward === "string")) {
+        return jsonResponse({ success: false, message: "ThÃ´ng tin táº¡o gian hÃ ng khÃ´ng há»£p lá»‡.", code: "INVALID_INPUT" }, 400);
+    }
+    try {
+        await createOwnSellerShop(env.YEUPI_DB, auth.userId, {
+            shopName: body.shopName,
+            province: body.province,
+            district: typeof body.district === "string" ? body.district : null,
+            ward: typeof body.ward === "string" ? body.ward : null,
+            streetAddress: body.streetAddress,
+            shopDescription: typeof body.shopDescription === "string" ? body.shopDescription : null,
+        });
+        const shop = await getOwnSellerShopProfile(env.YEUPI_DB, auth.userId);
+        return jsonResponse({ success: true, shop, message: "ÄÃ£ hoÃ n táº¥t vÃ  kÃ­ch hoáº¡t gian hÃ ng." }, 201);
+    } catch (error) { return mapShopProfileError(error); }
+}
+
+export async function PATCH(request: Request): Promise<Response> {
+    const auth = await getPrincipal(request);
+    if ("response" in auth) return auth.response;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.shopName !== "string" || !(body.shopDescription === undefined || body.shopDescription === null || typeof body.shopDescription === "string")) {
+        return jsonResponse({ success: false, message: "ThÃ´ng tin gian hÃ ng khÃ´ng há»£p lá»‡.", code: "INVALID_INPUT" }, 400);
+    }
+    try {
+        await updateOwnSellerShopProfile(env.YEUPI_DB, auth.userId, {
+            shopName: body.shopName,
+            shopDescription: typeof body.shopDescription === "string" ? body.shopDescription : null,
+        });
+        return jsonResponse({ success: true });
+    } catch (error) { return mapShopProfileError(error); }
+}
+
+
+========== FILE: lib\seller\shop-profile.ts ==========
+
+export interface SellerShopProfile {
+    id: string;
+    shop_name: string;
+    shop_slug: string;
+    shop_description: string | null;
+    shop_status: string;
+    updated_at: string;
+}
+
+export interface UpdateSellerShopProfileInput {
+    shopName: string;
+    shopDescription: string | null;
+}
+
+interface ShopRecord extends SellerShopProfile {}
+
+interface MutationResult {
+    meta: {
+        changes: number;
+    };
+}
+
+export class SellerShopProfileError extends Error {
+    readonly code: "invalid_input" | "no_active_shop";
+
+    constructor(
+        message: string,
+        code: "invalid_input" | "no_active_shop",
+    ) {
+        super(message);
+        this.name = "SellerShopProfileError";
+        this.code = code;
+    }
+}
+
+function normalizeProfile(
+    input: UpdateSellerShopProfileInput,
+): UpdateSellerShopProfileInput {
+    const shopName = input.shopName.trim();
+    const shopDescription = input.shopDescription?.trim() || null;
+
+    if (shopName.length < 2 || shopName.length > 120) {
+        throw new SellerShopProfileError(
+            "TÃªn gian hÃ ng pháº£i tá»« 2 Ä‘áº¿n 120 kÃ½ tá»±.",
+            "invalid_input",
+        );
+    }
+
+    if (shopDescription && shopDescription.length > 1500) {
+        throw new SellerShopProfileError(
+            "MÃ´ táº£ gian hÃ ng khÃ´ng Ä‘Æ°á»£c vÆ°á»£t quÃ¡ 1500 kÃ½ tá»±.",
+            "invalid_input",
+        );
+    }
+
+    return { shopName, shopDescription };
+}
+
+export async function getOwnSellerShopProfile(
+    db: D1Database,
+    userId: string,
+): Promise<SellerShopProfile> {
+    const shop = await db
+        .prepare(
+            `SELECT s.id, s.shop_name, s.shop_slug,
+                    s.shop_description, s.shop_status, s.updated_at
+             FROM shops s
+             INNER JOIN users u
+                ON u.id = s.owner_user_id
+               AND u.status = 'active'
+               AND u.email_verified = 1
+             INNER JOIN user_roles ur
+                ON ur.user_id = u.id
+               AND ur.role_id = 'role_seller'
+               AND ur.status = 'active'
+               AND (
+                    ur.expires_at IS NULL
+                    OR julianday(ur.expires_at) > julianday('now')
+               )
+             WHERE s.owner_user_id = ?
+               AND s.shop_status = 'active'
+             LIMIT 1`,
+        )
+        .bind(userId)
+        .first<ShopRecord>();
+
+    if (!shop) {
+        throw new SellerShopProfileError(
+            "TÃ i khoáº£n chÆ°a cÃ³ gian hÃ ng Ä‘ang hoáº¡t Ä‘á»™ng.",
+            "no_active_shop",
+        );
+    }
+
+    return shop;
+}
+
+export async function updateOwnSellerShopProfile(
+    db: D1Database,
+    userId: string,
+    input: UpdateSellerShopProfileInput,
+): Promise<void> {
+    const normalized = normalizeProfile(input);
+    const currentShop = await getOwnSellerShopProfile(db, userId);
+
+    const result = await db
+        .prepare(
+            `UPDATE shops
+             SET shop_name = ?,
+                 shop_description = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?
+               AND owner_user_id = ?
+               AND shop_status = 'active'
+               AND EXISTS (
+                    SELECT 1
+                    FROM users u
+                    INNER JOIN user_roles ur
+                        ON ur.user_id = u.id
+                       AND ur.role_id = 'role_seller'
+                       AND ur.status = 'active'
+                       AND (
+                            ur.expires_at IS NULL
+                            OR julianday(ur.expires_at) > julianday('now')
+                       )
+                    WHERE u.id = shops.owner_user_id
+                      AND u.status = 'active'
+                      AND u.email_verified = 1
+               )`,
+        )
+        .bind(
+            normalized.shopName,
+            normalized.shopDescription,
+            currentShop.id,
+            userId,
+        )
+        .run<MutationResult>();
+
+    if (result.meta.changes !== 1) {
+        throw new SellerShopProfileError(
+            "TÃ i khoáº£n hoáº·c gian hÃ ng khÃ´ng cÃ²n Ä‘á»§ Ä‘iá»u kiá»‡n hoáº¡t Ä‘á»™ng.",
+            "no_active_shop",
+        );
+    }
+}
+
+
+export interface SellerShopSetupContext {
+    application_id: string;
+    applicant_name: string;
+    phone: string;
+    email: string | null;
+    business_type: string;
+    business_name: string | null;
+}
+
+export interface CreateSellerShopInput {
+    shopName: string;
+    province: string;
+    district: string | null;
+    ward: string | null;
+    streetAddress: string;
+    shopDescription: string | null;
+}
+
+function normalizeShopSetup(input: CreateSellerShopInput): CreateSellerShopInput {
+    const shopName = input.shopName.trim();
+    const province = input.province.trim();
+    const district = input.district?.trim() || null;
+    const ward = input.ward?.trim() || null;
+    const streetAddress = input.streetAddress.trim();
+    const shopDescription = input.shopDescription?.trim() || null;
+    if (shopName.length < 2 || shopName.length > 120) {
+        throw new SellerShopProfileError("TÃªn gian hÃ ng pháº£i tá»« 2 Ä‘áº¿n 120 kÃ½ tá»±.", "invalid_input");
+    }
+    if (province.length < 2 || province.length > 120) {
+        throw new SellerShopProfileError("Vui lÃ²ng nháº­p tá»‰nh/thÃ nh phá»‘ há»£p lá»‡.", "invalid_input");
+    }
+    if (streetAddress.length < 5 || streetAddress.length > 250) {
+        throw new SellerShopProfileError("Äá»‹a chá»‰ cá»¥ thá»ƒ pháº£i tá»« 5 Ä‘áº¿n 250 kÃ½ tá»±.", "invalid_input");
+    }
+    if ((district?.length ?? 0) > 120 || (ward?.length ?? 0) > 120 || (shopDescription?.length ?? 0) > 1500) {
+        throw new SellerShopProfileError("ThÃ´ng tin Ä‘á»‹a chá»‰ hoáº·c mÃ´ táº£ vÆ°á»£t quÃ¡ giá»›i háº¡n cho phÃ©p.", "invalid_input");
+    }
+    return { shopName, province, district, ward, streetAddress, shopDescription };
+}
+
+export async function getOwnSellerShopSetupContext(
+    db: D1Database,
+    userId: string,
+): Promise<SellerShopSetupContext | null> {
+    return db.prepare(
+        `SELECT a.id AS application_id, a.applicant_name, a.phone, a.email,
+                a.business_type, a.business_name
+         FROM seller_applications a
+         INNER JOIN users u ON u.id = a.user_id
+           AND u.status = 'active' AND u.email_verified = 1
+         INNER JOIN user_roles ur ON ur.user_id = u.id
+           AND ur.role_id = 'role_seller' AND ur.status = 'active'
+           AND (ur.expires_at IS NULL OR julianday(ur.expires_at) > julianday('now'))
+         WHERE a.user_id = ? AND a.application_status = 'approved'
+           AND NOT EXISTS (SELECT 1 FROM shops s WHERE s.owner_user_id = a.user_id)
+         ORDER BY a.reviewed_at DESC, a.submitted_at DESC
+         LIMIT 1`,
+    ).bind(userId).first<SellerShopSetupContext>();
+}
+
+export async function createOwnSellerShop(
+    db: D1Database,
+    userId: string,
+    input: CreateSellerShopInput,
+): Promise<void> {
+    const normalized = normalizeShopSetup(input);
+    const setup = await getOwnSellerShopSetupContext(db, userId);
+    if (!setup) {
+        throw new SellerShopProfileError(
+            "KhÃ´ng tÃ¬m tháº¥y há»“ sÆ¡ Ä‘Ã£ Ä‘Æ°á»£c duyá»‡t Ä‘á»§ Ä‘iá»u kiá»‡n táº¡o gian hÃ ng. Vui lÃ²ng táº£i láº¡i trang hoáº·c liÃªn há»‡ quáº£n trá»‹ viÃªn.",
+            "no_active_shop",
+        );
+    }
+
+    const shopId = crypto.randomUUID();
+    const historyId = crypto.randomUUID();
+    const addressId = crypto.randomUUID();
+    const slugBase = normalized.shopName
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase().replace(/Ä‘/g, "d")
+        .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+        .slice(0, 70) || "gian-hang";
+    const shopSlug = `${slugBase}-${crypto.randomUUID().slice(0, 8)}`;
+
+    const results = await db.batch([
+        db.prepare(
+            `INSERT INTO shops (
+                id, owner_user_id, application_id, shop_name, shop_slug,
+                shop_description, business_type, contact_name, contact_phone,
+                contact_email, country, province, district, ward, street_address,
+                shop_status, approved_at
+             )
+             SELECT ?, a.user_id, a.id, ?, ?, ?, a.business_type,
+                    a.applicant_name, a.phone, a.email, 'Vietnam', ?, ?, ?, ?,
+                    'active', COALESCE(a.reviewed_at, CURRENT_TIMESTAMP)
+             FROM seller_applications a
+             INNER JOIN users u ON u.id = a.user_id
+               AND u.status = 'active' AND u.email_verified = 1
+             INNER JOIN user_roles ur ON ur.user_id = u.id
+               AND ur.role_id = 'role_seller' AND ur.status = 'active'
+               AND (ur.expires_at IS NULL OR julianday(ur.expires_at) > julianday('now'))
+             WHERE a.id = ? AND a.user_id = ? AND a.application_status = 'approved'
+               AND NOT EXISTS (SELECT 1 FROM shops s WHERE s.owner_user_id = a.user_id)`
+        ).bind(shopId, normalized.shopName, shopSlug, normalized.shopDescription,
+            normalized.province, normalized.district, normalized.ward,
+            normalized.streetAddress, setup.application_id, userId),
+        db.prepare(
+            `INSERT INTO shop_status_history (id, shop_id, old_status, new_status, changed_by, reason)
+             SELECT ?, id, NULL, 'active', ?, 'NgÆ°á»i bÃ¡n hoÃ n táº¥t thÃ´ng tin gian hÃ ng sau khi há»“ sÆ¡ Ä‘Æ°á»£c duyá»‡t'
+             FROM shops WHERE id = ? AND owner_user_id = ?`
+        ).bind(historyId, userId, shopId, userId),
+        db.prepare(
+            `INSERT INTO shop_addresses (
+                id, shop_id, address_type, recipient_name, recipient_phone,
+                province, district, ward, street_address, is_default, status
+             )
+             SELECT ?, id, 'business', ?, ?, ?, ?, ?, ?, 1, 'active'
+             FROM shops WHERE id = ? AND owner_user_id = ?`
+        ).bind(addressId, setup.applicant_name, setup.phone, normalized.province,
+            normalized.district, normalized.ward, normalized.streetAddress, shopId, userId),
+    ]);
+
+    if (results.length !== 3 || results.some((result) => result.meta.changes !== 1)) {
+        throw new SellerShopProfileError(
+            "KhÃ´ng thá»ƒ táº¡o gian hÃ ng. CÃ³ thá»ƒ tÃ i khoáº£n Ä‘Ã£ cÃ³ gian hÃ ng hoáº·c há»“ sÆ¡ khÃ´ng cÃ²n Ä‘á»§ Ä‘iá»u kiá»‡n. Vui lÃ²ng táº£i láº¡i trang.",
+            "no_active_shop",
+        );
+    }
+}

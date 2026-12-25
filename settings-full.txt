@@ -1,0 +1,493 @@
+import {
+    quoteGoodsInPi,
+} from "@/src/lib/pricing";
+
+import type {
+    PricingConfig,
+    PricingMode,
+    PricingRoundingMode,
+    PriceDisplayMode,
+} from "@/lib/pricing/types";
+
+interface PricingDatabase {
+    prepare(query: string): D1PreparedStatement;
+    batch<T = unknown>(
+        statements: D1PreparedStatement[],
+    ): Promise<D1Result<T>[]>;
+}
+
+interface PricingSettingsRow {
+    pricing_mode: PricingMode;
+    display_mode: PriceDisplayMode;
+    is_enabled: number;
+    fixed_vnd_per_pi: string | null;
+    usdt_vnd_rate: string | null;
+    rounding_mode: PricingRoundingMode | null;
+    pi_decimals: number | null;
+    market_max_age_seconds: number | null;
+    version: number;
+    updated_at: string;
+}
+
+interface PricingSnapshotRow {
+    pi_usdt_rate: string;
+    observed_at: string;
+}
+
+export interface AdminPricingSettings {
+    pricingMode: PricingMode;
+    displayMode: PriceDisplayMode;
+    enabled: boolean;
+    fixedVndPerPi: string | null;
+    usdtVndRate: string | null;
+    roundingMode: PricingRoundingMode | null;
+    piDecimals: number | null;
+    marketMaxAgeSeconds: number | null;
+    version: number;
+    updatedAt: string;
+    latestMarketRate: {
+        piUsdtRate: string;
+        observedAt: string;
+    } | null;
+}
+
+export interface PublicPricingSettings {
+    displayMode: PriceDisplayMode;
+    enabled: boolean;
+    pricingMode: PricingMode;
+    piDecimals: number | null;
+    roundingMode: PricingRoundingMode | null;
+    rate: PricingConfig | null;
+    unavailableReason: string | null;
+}
+
+export interface UpdatePricingInput {
+    pricingMode: PricingMode;
+    displayMode: PriceDisplayMode;
+    enabled: boolean;
+    fixedVndPerPi: string | null;
+    usdtVndRate: string | null;
+    roundingMode: PricingRoundingMode | null;
+    piDecimals: number | null;
+    marketMaxAgeSeconds: number | null;
+    version: number;
+}
+
+interface MutationResult {
+    meta: {
+        changes: number;
+    };
+}
+
+export class PricingSettingsError extends Error {
+    readonly code: "invalid_input" | "version_conflict" | "market_rate_unavailable";
+
+    constructor(
+        code: "invalid_input" | "version_conflict" | "market_rate_unavailable",
+        message: string,
+    ) {
+        super(message);
+        this.name = "PricingSettingsError";
+        this.code = code;
+    }
+}
+
+function isPositiveDecimal(value: string): boolean {
+    return (
+        value.length <= 40 &&
+        /^\d+(?:\.\d+)?$/.test(value) &&
+        /[1-9]/.test(value)
+    );
+}
+
+function asIsoTimestamp(value: string): string | null {
+    const normalized = value.includes("T")
+        ? value
+        : `${value.replace(" ", "T")}Z`;
+    const timestamp = Date.parse(normalized);
+    if (!Number.isFinite(timestamp)) return null;
+    return new Date(timestamp).toISOString();
+}
+
+function validateInput(input: UpdatePricingInput): void {
+    if (
+        (input.pricingMode !== "FIXED" &&
+            input.pricingMode !== "OKX_REFERENCE") ||
+        (input.displayMode !== "PI" &&
+            input.displayMode !== "VND" &&
+            input.displayMode !== "BOTH") ||
+        typeof input.enabled !== "boolean" ||
+        !Number.isSafeInteger(input.version) ||
+        input.version < 0 ||
+        (input.roundingMode !== null &&
+            input.roundingMode !== "ceil" &&
+            input.roundingMode !== "floor" &&
+            input.roundingMode !== "half_up") ||
+        (input.piDecimals !== null &&
+            (!Number.isInteger(input.piDecimals) ||
+                input.piDecimals < 0 ||
+                input.piDecimals > 12)) ||
+        (input.marketMaxAgeSeconds !== null &&
+            (!Number.isSafeInteger(input.marketMaxAgeSeconds) ||
+                input.marketMaxAgeSeconds < 1))
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cáº¥u hÃ¬nh giÃ¡ khÃ´ng há»£p lá»‡.",
+        );
+    }
+
+    if (
+        input.fixedVndPerPi !== null &&
+        !isPositiveDecimal(input.fixedVndPerPi)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Tá»· giÃ¡ cá»‘ Ä‘á»‹nh pháº£i lÃ  sá»‘ tháº­p phÃ¢n dÆ°Æ¡ng.",
+        );
+    }
+    if (
+        input.usdtVndRate !== null &&
+        !isPositiveDecimal(input.usdtVndRate)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Tá»· giÃ¡ USDT/VNÄ pháº£i lÃ  sá»‘ tháº­p phÃ¢n dÆ°Æ¡ng.",
+        );
+    }
+
+    if (input.pricingMode === "FIXED" && input.usdtVndRate !== null) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cháº¿ Ä‘á»™ cá»‘ Ä‘á»‹nh khÃ´ng nháº­n tá»· giÃ¡ USDT/VNÄ.",
+        );
+    }
+    if (
+        input.pricingMode === "OKX_REFERENCE" &&
+        input.fixedVndPerPi !== null
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cháº¿ Ä‘á»™ tham chiáº¿u OKX khÃ´ng nháº­n tá»· giÃ¡ Pi cá»‘ Ä‘á»‹nh.",
+        );
+    }
+
+    if (
+        input.enabled &&
+        (input.roundingMode === null || input.piDecimals === null)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cáº§n chá»n quy táº¯c lÃ m trÃ²n vÃ  sá»‘ chá»¯ sá»‘ Pi trÆ°á»›c khi báº­t giÃ¡ Pi.",
+        );
+    }
+    if (
+        input.enabled &&
+        input.pricingMode === "FIXED" &&
+        input.fixedVndPerPi === null
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Nháº­p tá»· giÃ¡ VNÄ/Pi trÆ°á»›c khi báº­t cháº¿ Ä‘á»™ cá»‘ Ä‘á»‹nh.",
+        );
+    }
+    if (
+        input.enabled &&
+        input.pricingMode === "OKX_REFERENCE" &&
+        (input.usdtVndRate === null ||
+            input.marketMaxAgeSeconds === null)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cháº¿ Ä‘á»™ OKX cáº§n tá»· giÃ¡ USDT/VNÄ vÃ  giá»›i háº¡n Ä‘á»™ cÅ© cá»§a dá»¯ liá»‡u.",
+        );
+    }
+}
+
+async function getSettingsRow(
+    db: PricingDatabase,
+): Promise<PricingSettingsRow> {
+    const settings = await db
+        .prepare(
+            `SELECT pricing_mode, display_mode, is_enabled,
+                    fixed_vnd_per_pi, usdt_vnd_rate, rounding_mode,
+                    pi_decimals, market_max_age_seconds, version, updated_at
+             FROM global_pricing_settings
+             WHERE id = 1
+             LIMIT 1`,
+        )
+        .first<PricingSettingsRow>();
+
+    if (!settings) {
+        throw new Error("Global pricing settings row is missing.");
+    }
+    return settings;
+}
+
+async function getLatestMarketSnapshot(
+    db: PricingDatabase,
+): Promise<PricingSnapshotRow | null> {
+    return db
+        .prepare(
+            `SELECT pi_usdt_rate, observed_at
+             FROM pricing_rate_snapshots
+             ORDER BY observed_at DESC, id DESC
+             LIMIT 1`,
+        )
+        .first<PricingSnapshotRow>();
+}
+
+function isFresh(
+    observedAt: string,
+    maxAgeSeconds: number | null,
+): boolean {
+    if (maxAgeSeconds === null) return false;
+    const isoTimestamp = asIsoTimestamp(observedAt);
+    const timestamp = isoTimestamp ? Date.parse(isoTimestamp) : Number.NaN;
+    const ageMilliseconds = Date.now() - timestamp;
+    return (
+        Number.isFinite(timestamp) &&
+        ageMilliseconds >= 0 &&
+        ageMilliseconds <= maxAgeSeconds * 1000
+    );
+}
+
+export async function getAdminPricingSettings(
+    db: PricingDatabase,
+): Promise<AdminPricingSettings> {
+    const [settings, snapshot] = await Promise.all([
+        getSettingsRow(db),
+        getLatestMarketSnapshot(db),
+    ]);
+
+    return {
+        pricingMode: settings.pricing_mode,
+        displayMode: settings.display_mode,
+        enabled: settings.is_enabled === 1,
+        fixedVndPerPi: settings.fixed_vnd_per_pi,
+        usdtVndRate: settings.usdt_vnd_rate,
+        roundingMode: settings.rounding_mode,
+        piDecimals: settings.pi_decimals,
+        marketMaxAgeSeconds: settings.market_max_age_seconds,
+        version: settings.version,
+        updatedAt: settings.updated_at,
+        latestMarketRate: snapshot
+            ? {
+                piUsdtRate: snapshot.pi_usdt_rate,
+                observedAt: snapshot.observed_at,
+            }
+            : null,
+    };
+}
+
+export async function getPublicPricingSettings(
+    db: PricingDatabase,
+): Promise<PublicPricingSettings> {
+    const settings = await getSettingsRow(db);
+    const base = {
+        displayMode: settings.display_mode,
+        enabled: settings.is_enabled === 1,
+        pricingMode: settings.pricing_mode,
+        piDecimals: settings.pi_decimals,
+        roundingMode: settings.rounding_mode,
+    };
+
+    if (!settings.is_enabled || !settings.rounding_mode) {
+        return {
+            ...base,
+            rate: null,
+            unavailableReason: "GiÃ¡ Pi chÆ°a Ä‘Æ°á»£c Super Admin kÃ­ch hoáº¡t.",
+        };
+    }
+
+    if (settings.pricing_mode === "FIXED") {
+        const observedAt = asIsoTimestamp(settings.updated_at);
+        if (!settings.fixed_vnd_per_pi || !observedAt) {
+            return {
+                ...base,
+                rate: null,
+                unavailableReason: "Cáº¥u hÃ¬nh giÃ¡ cá»‘ Ä‘á»‹nh chÆ°a hoÃ n chá»‰nh.",
+            };
+        }
+
+        return {
+            ...base,
+            rate: {
+                mode: "FIXED",
+                fixedVndPerPi: settings.fixed_vnd_per_pi,
+                roundingMode: settings.rounding_mode,
+                observedAt,
+            },
+            unavailableReason: null,
+        };
+    }
+
+    const snapshot = await getLatestMarketSnapshot(db);
+    if (
+        !snapshot ||
+        !settings.usdt_vnd_rate ||
+        !isFresh(snapshot.observed_at, settings.market_max_age_seconds) ||
+        !asIsoTimestamp(snapshot.observed_at)
+    ) {
+        return {
+            ...base,
+            rate: null,
+            unavailableReason:
+                "Tá»· giÃ¡ OKX chÆ°a cÃ³ hoáº·c Ä‘Ã£ quÃ¡ thá»i háº¡n cho phÃ©p; giÃ¡ Pi Ä‘ang táº¡m áº©n.",
+        };
+    }
+
+    return {
+        ...base,
+        rate: {
+            mode: "OKX_REFERENCE",
+            piUsdt: snapshot.pi_usdt_rate,
+            usdtVnd: settings.usdt_vnd_rate,
+            source: "OKX:PI-USDT",
+            roundingMode: settings.rounding_mode,
+            observedAt: asIsoTimestamp(snapshot.observed_at) as string,
+        },
+        unavailableReason: null,
+    };
+}
+
+export async function saveGlobalPricingSettings(
+    db: PricingDatabase,
+    actorUserId: string,
+    input: UpdatePricingInput,
+): Promise<void> {
+    validateInput(input);
+
+    // Read the current row before deciding whether this request is a no-op.
+    // A stale form must never be treated as a successful no-op.
+    const current = await getSettingsRow(db);
+    if (current.version !== input.version) {
+        throw new PricingSettingsError(
+            "version_conflict",
+            "Cáº¥u hÃ¬nh Ä‘Ã£ Ä‘Æ°á»£c thay Ä‘á»•i á»Ÿ phiÃªn khÃ¡c. HÃ£y táº£i láº¡i trÆ°á»›c khi lÆ°u.",
+        );
+    }
+
+    const hasChanges =
+        current.pricing_mode !== input.pricingMode ||
+        current.display_mode !== input.displayMode ||
+        current.is_enabled !== Number(input.enabled) ||
+        current.fixed_vnd_per_pi !== input.fixedVndPerPi ||
+        current.usdt_vnd_rate !== input.usdtVndRate ||
+        current.rounding_mode !== input.roundingMode ||
+        current.pi_decimals !== input.piDecimals ||
+        current.market_max_age_seconds !== input.marketMaxAgeSeconds;
+
+    // Do not update the row for an unchanged configuration. This avoids
+    // incrementing version and firing the database audit trigger needlessly.
+    if (!hasChanges) {
+        return;
+    }
+
+    if (input.enabled && input.pricingMode === "OKX_REFERENCE") {
+        const snapshot = await getLatestMarketSnapshot(db);
+        if (
+            !snapshot ||
+            !isFresh(snapshot.observed_at, input.marketMaxAgeSeconds)
+        ) {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "KhÃ´ng thá»ƒ báº­t giÃ¡ OKX khi chÆ°a cÃ³ tá»· giÃ¡ PI-USDT cÃ²n má»›i.",
+            );
+        }
+    }
+
+    const result = await db
+        .prepare(
+            `UPDATE global_pricing_settings
+             SET pricing_mode = ?,
+                 display_mode = ?,
+                 is_enabled = ?,
+                 fixed_vnd_per_pi = ?,
+                 usdt_vnd_rate = ?,
+                 rounding_mode = ?,
+                 pi_decimals = ?,
+                 market_max_age_seconds = ?,
+                 version = version + 1,
+                 updated_by_user_id = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = 1
+               AND version = ?`,
+        )
+        .bind(
+            input.pricingMode,
+            input.displayMode,
+            Number(input.enabled),
+            input.fixedVndPerPi,
+            input.usdtVndRate,
+            input.roundingMode,
+            input.piDecimals,
+            input.marketMaxAgeSeconds,
+            actorUserId,
+            input.version,
+        )
+        .run<MutationResult>();
+
+    if (result.meta.changes !== 1) {
+        throw new PricingSettingsError(
+            "version_conflict",
+            "Cáº¥u hÃ¬nh Ä‘Ã£ Ä‘Æ°á»£c thay Ä‘á»•i á»Ÿ phiÃªn khÃ¡c. HÃ£y táº£i láº¡i trÆ°á»›c khi lÆ°u.",
+        );
+    }
+}
+
+export async function recordOkxMarketRate(
+    db: PricingDatabase,
+    actorUserId: string,
+    piUsdtRate: string,
+    observedAt: string,
+): Promise<void> {
+    if (
+        !isPositiveDecimal(piUsdtRate) ||
+        !asIsoTimestamp(observedAt) ||
+        Date.parse(observedAt) > Date.now()
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Dá»¯ liá»‡u tá»· giÃ¡ OKX khÃ´ng há»£p lá»‡.",
+        );
+    }
+
+    const result = await db
+        .prepare(
+            `INSERT INTO pricing_rate_snapshots (
+                id, instrument, pi_usdt_rate, observed_at,
+                source, created_by_user_id
+             ) VALUES (?, 'PI-USDT', ?, ?, 'OKX', ?)`,
+        )
+        .bind(
+            crypto.randomUUID(),
+            piUsdtRate,
+            new Date(observedAt).toISOString(),
+            actorUserId,
+        )
+        .run<MutationResult>();
+
+    if (result.meta.changes !== 1) {
+        throw new Error("OKX rate snapshot was not stored.");
+    }
+}
+
+export function quoteProductPriceInPi(
+    priceVnd: number,
+    settings: PublicPricingSettings,
+): string | null {
+    if (
+        !settings.enabled ||
+        !settings.rate ||
+        settings.piDecimals === null ||
+        settings.roundingMode === null
+    ) {
+        return null;
+    }
+
+    return quoteGoodsInPi(priceVnd, {
+        ...settings.rate,
+        roundingMode: settings.roundingMode,
+    }, settings.piDecimals).goodsPiFormatted;
+}

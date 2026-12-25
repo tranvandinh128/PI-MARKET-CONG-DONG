@@ -179,6 +179,11 @@ export default function ProductReviewsPage() {
                     ← Trung tâm thành viên
                 </a>
 
+                <div className="mt-4">
+                    <a href="/admin/products/requests" className="inline-flex rounded-full border border-[#60468E] bg-white px-4 py-2 text-sm font-bold text-[#302052] hover:bg-[#F1ECF8]">
+                        Quản lý yêu cầu chỉnh sửa / xóa sản phẩm đã công khai →
+                    </a>
+                </div>
                 <header className="mt-6 rounded-3xl bg-gradient-to-br from-[#24163D] via-[#302052] to-[#60468E] p-6 text-white shadow-xl sm:p-9">
                     <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#FFF0CC]">
                         SUPER ADMIN

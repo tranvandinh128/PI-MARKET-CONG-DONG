@@ -11,11 +11,23 @@ interface ProductImage {
     isPrimary: boolean;
 }
 
+interface SellerProductChangeRequest {
+    id: string;
+    product_id: string;
+    request_type: "edit" | "delete";
+    status: "pending" | "approved" | "rejected";
+    reason: string;
+    review_note: string | null;
+    created_at: string;
+}
+
 interface SellerProduct {
     id: string;
     product_name: string;
     short_description: string | null;
     price_vnd: number;
+    pi_pricing_mode?: "market_reference" | "seller_fixed" | "both";
+    seller_fixed_price_pi?: string | null;
     product_status: string;
     created_at: string;
     updated_at: string;
@@ -49,6 +61,7 @@ function formatPrice(value: number): string {
 
 export default function SellerProductsPage() {
     const [products, setProducts] = useState<SellerProduct[]>([]);
+    const [changeRequests, setChangeRequests] = useState<SellerProductChangeRequest[]>([]);
     const [productImages, setProductImages] = useState<Record<string, ProductImage[]>>({});
     const [imageBusy, setImageBusy] = useState<Record<string, boolean>>({});
     const [imageMessage, setImageMessage] = useState<Record<string, string>>({});
@@ -63,6 +76,10 @@ export default function SellerProductsPage() {
     const [editingProductId, setEditingProductId] = useState<string | null>(
         null,
     );
+    const [isPublicEditRequest, setIsPublicEditRequest] = useState(false);
+    const [requestReason, setRequestReason] = useState("");
+    const [editingPiPricingMode, setEditingPiPricingMode] = useState<"market_reference" | "seller_fixed" | "both">("market_reference");
+    const [editingFixedPiPrice, setEditingFixedPiPrice] = useState<string | null>(null);
     const [searchTerm, setSearchTerm] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
 
@@ -111,6 +128,15 @@ export default function SellerProductsPage() {
             }
 
             setProducts(data.products);
+            try {
+                const requestResponse = await fetch("/api/seller/products/requests", { cache: "no-store" });
+                const requestData: unknown = await requestResponse.json();
+                if (requestResponse.ok && isRecord(requestData) && Array.isArray(requestData.requests)) {
+                    setChangeRequests(requestData.requests as SellerProductChangeRequest[]);
+                }
+            } catch {
+                setChangeRequests([]);
+            }
             const imageEntries = await Promise.all(
                 data.products.map(async (product) => {
                     try {
@@ -154,21 +180,28 @@ export default function SellerProductsPage() {
         setSubmitSuccess("");
 
         try {
-            const response = await fetch("/api/seller/products", {
-                method: editingProductId ? "PATCH" : "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    ...(editingProductId
-                        ? { productId: editingProductId }
-                        : {}),
-                    productName,
-                    description,
-                    priceVnd: Number(priceVnd),
-                    ...(!editingProductId ? { categoryId: null } : {}),
-                }),
-            });
+            const payload = {
+                productName,
+                description,
+                priceVnd: Number(priceVnd),
+                ...(editingProductId ? { productId: editingProductId } : { categoryId: null }),
+            };
+            const response = isPublicEditRequest
+                ? await fetch("/api/seller/products/requests", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        productId: editingProductId,
+                        requestType: "edit",
+                        reason: requestReason,
+                        proposal: { productName, description, priceVnd: Number(priceVnd), piPricingMode: editingPiPricingMode, sellerFixedPricePi: editingFixedPiPrice },
+                    }),
+                })
+                : await fetch("/api/seller/products", {
+                    method: editingProductId ? "PATCH" : "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
             const data: unknown = await response.json();
 
             if (
@@ -187,10 +220,14 @@ export default function SellerProductsPage() {
             setDescription("");
             setPriceVnd("");
             setEditingProductId(null);
+            setIsPublicEditRequest(false);
+            setRequestReason("");
             setSubmitSuccess(
-                editingProductId
-                    ? "Đã cập nhật sản phẩm nháp."
-                    : "Đã lưu sản phẩm ở trạng thái nháp.",
+                isPublicEditRequest
+                    ? "Đã gửi yêu cầu chỉnh sửa đến Super Admin. Nội dung công khai hiện tại vẫn được giữ nguyên trong lúc chờ duyệt."
+                    : editingProductId
+                        ? "Đã cập nhật sản phẩm nháp."
+                        : "Đã lưu sản phẩm ở trạng thái nháp.",
             );
             await loadProducts();
         } catch (error) {
@@ -206,6 +243,10 @@ export default function SellerProductsPage() {
 
     function startEditing(product: SellerProduct) {
         setEditingProductId(product.id);
+        setIsPublicEditRequest(product.product_status === "approved");
+        setRequestReason(product.product_status === "approved" ? "Tôi đề nghị cập nhật thông tin sản phẩm để nội dung chính xác hơn." : "");
+        setEditingPiPricingMode(product.pi_pricing_mode ?? "market_reference");
+        setEditingFixedPiPrice(product.seller_fixed_price_pi ?? null);
         setProductName(product.product_name);
         setDescription(product.short_description ?? "");
         setPriceVnd(String(product.price_vnd));
@@ -298,8 +339,36 @@ export default function SellerProductsPage() {
         }
     }
 
+    async function requestProductDeletion(product: SellerProduct) {
+        const reason = window.prompt(`Nhập lý do đề nghị Admin xóa sản phẩm “${product.product_name}” (ít nhất 10 ký tự):`);
+        if (reason === null) return;
+        if (reason.trim().length < 10) {
+            setSubmitError("Lý do yêu cầu xóa phải có ít nhất 10 ký tự.");
+            return;
+        }
+        setSubmitError(""); setSubmitSuccess("");
+        try {
+            const response = await fetch("/api/seller/products/requests", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ productId: product.id, requestType: "delete", reason }),
+            });
+            const data: unknown = await response.json();
+            if (!response.ok || !isRecord(data) || data.success !== true) {
+                throw new Error(isRecord(data) && typeof data.message === "string" ? data.message : "Không gửi được yêu cầu xóa.");
+            }
+            setSubmitSuccess("Đã gửi yêu cầu xóa đến Super Admin. Sản phẩm vẫn công khai cho đến khi Admin chấp thuận.");
+            await loadProducts();
+        } catch (error) {
+            setSubmitError(error instanceof Error ? error.message : "Không gửi được yêu cầu xóa.");
+        }
+    }
+
     function cancelEditing() {
         setEditingProductId(null);
+        setIsPublicEditRequest(false);
+        setRequestReason("");
+        setEditingPiPricingMode("market_reference");
+        setEditingFixedPiPrice(null);
         setProductName("");
         setDescription("");
         setPriceVnd("");
@@ -338,9 +407,11 @@ export default function SellerProductsPage() {
 
                 <section className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm sm:p-8">
                     <h2 className="text-lg font-extrabold text-[#302052]">
-                        {editingProductId
-                            ? "Chỉnh sửa sản phẩm nháp"
-                            : "Tạo sản phẩm nháp"}
+                        {isPublicEditRequest
+                            ? "Đề xuất chỉnh sửa sản phẩm đã công khai"
+                            : editingProductId
+                                ? "Chỉnh sửa sản phẩm nháp"
+                                : "Tạo sản phẩm nháp"}
                     </h2>
                     <form onSubmit={handleSubmit} className="mt-5 grid gap-4">
                         <label className="grid gap-2 text-sm font-semibold text-[#302052]">
@@ -389,6 +460,13 @@ export default function SellerProductsPage() {
                             />
                         </label>
 
+                        {isPublicEditRequest && (
+                            <label className="grid gap-2 text-sm font-semibold text-[#302052]">
+                                Lý do đề nghị chỉnh sửa (tối thiểu 10 ký tự)
+                                <textarea required minLength={10} maxLength={2000} rows={3} value={requestReason} onChange={(event) => setRequestReason(event.target.value)} className="rounded-xl border border-[#DED4EC] px-4 py-3 font-normal" />
+                                <span className="text-xs font-normal text-[#625D70]">Nội dung công khai không thay đổi cho đến khi Super Admin phê duyệt.</span>
+                            </label>
+                        )}
                         {submitError && (
                             <p className="text-sm text-red-700" role="alert">
                                 {submitError}
@@ -402,14 +480,16 @@ export default function SellerProductsPage() {
 
                         <button
                             type="submit"
-                            disabled={isSubmitting}
+                            disabled={isSubmitting || (isPublicEditRequest && requestReason.trim().length < 10)}
                             className="w-fit rounded-full bg-[#302052] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#46316D] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             {isSubmitting
-                                ? "Đang lưu…"
-                                : editingProductId
-                                  ? "Lưu thay đổi"
-                                  : "Lưu bản nháp"}
+                                ? "Đang gửi…"
+                                : isPublicEditRequest
+                                    ? "Gửi yêu cầu Admin duyệt chỉnh sửa"
+                                    : editingProductId
+                                        ? "Lưu thay đổi"
+                                        : "Lưu bản nháp"}
                         </button>
                         {editingProductId && (
                             <button
@@ -422,6 +502,19 @@ export default function SellerProductsPage() {
                             </button>
                         )}
                     </form>
+                </section>
+
+                <section className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm sm:p-8">
+                    <h2 className="text-lg font-extrabold text-[#302052]">Yêu cầu chỉnh sửa / xóa đã gửi</h2>
+                    {changeRequests.length === 0 ? <p className="mt-2 text-sm text-[#625D70]">Chưa có yêu cầu nào.</p> : (
+                        <ul className="mt-3 divide-y divide-[#EEE8F6]">{changeRequests.slice(0, 10).map((request) => (
+                            <li key={request.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                                <span>{request.request_type === "edit" ? "Yêu cầu chỉnh sửa" : "Yêu cầu xóa"} · {request.reason}</span>
+                                <span className={`rounded-full px-3 py-1 text-xs font-bold ${request.status === "pending" ? "bg-amber-100 text-amber-900" : request.status === "approved" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>{request.status === "pending" ? "Chờ Admin" : request.status === "approved" ? "Đã chấp thuận" : "Bị từ chối"}</span>
+                                {request.review_note && <p className="w-full text-xs text-[#625D70]">Phản hồi Admin: {request.review_note}</p>}
+                            </li>
+                        ))}</ul>
+                    )}
                 </section>
 
                 <section className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm sm:p-8">
@@ -572,6 +665,12 @@ export default function SellerProductsPage() {
                                                     ? "Chỉnh sửa"
                                                     : "Sửa nháp"}
                                             </button>
+                                        )}
+                                        {product.product_status === "approved" && (
+                                            <>
+                                                <button type="button" onClick={() => startEditing(product)} className="rounded-full border border-[#DED4EC] px-3 py-1 text-xs font-bold text-[#302052] hover:bg-[#F7F4FA]">Yêu cầu chỉnh sửa</button>
+                                                <button type="button" onClick={() => void requestProductDeletion(product)} className="rounded-full border border-red-200 px-3 py-1 text-xs font-bold text-red-700 hover:bg-red-50">Yêu cầu Admin xóa</button>
+                                            </>
                                         )}
                                         <span className="rounded-full bg-[#EEE8F6] px-3 py-1 text-xs font-bold text-[#51436D]">
                                             {product.product_status === "draft"

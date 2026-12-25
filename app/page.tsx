@@ -151,6 +151,7 @@ const accountModules = [
 
 export default function Home() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const [catalogState, setCatalogState] = useState<CatalogState>({
     status: "loading",
   });
@@ -313,26 +314,59 @@ export default function Home() {
               >
                 🛒 Giỏ hàng
               </a>
+              <button
+                type="button"
+                aria-label={isNavigationOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"}
+                aria-expanded={isNavigationOpen}
+                aria-controls="main-navigation-menu"
+                onClick={() => setIsNavigationOpen((open) => !open)}
+                className="flex h-10 w-10 shrink-0 flex-col items-center justify-center gap-1.5 rounded-xl border border-white/40 text-white transition hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-[#FFF0CC]"
+              >
+                {isNavigationOpen ? (
+                  <span className="text-2xl leading-none">×</span>
+                ) : (
+                  <>
+                    <span className="h-0.5 w-5 rounded-full bg-current" />
+                    <span className="h-0.5 w-5 rounded-full bg-current" />
+                    <span className="h-0.5 w-5 rounded-full bg-current" />
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
-          {/* Menu máy tính */}
-          <nav className="hidden border-t border-white/10 bg-[#24163D] lg:block">
-            <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-6 py-2">
-              {navigation.map((item, index) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  className={`shrink-0 rounded-full px-3 py-2 text-xs font-semibold transition ${index === 0
-                    ? "bg-[#FFF0CC] text-[#302052]"
-                    : "text-white/85 hover:bg-white/10 hover:text-[#FFF0CC]"
-                    }`}
-                >
-                  {item.label}
-                </a>
-              ))}
-            </div>
-          </nav>
+          {isNavigationOpen && (
+            <nav
+              id="main-navigation-menu"
+              aria-label="Điều hướng chính"
+              className="border-t border-white/10 bg-[#24163D] shadow-xl"
+            >
+              <div className="mx-auto max-h-[70vh] max-w-7xl overflow-y-auto px-4 py-3 sm:px-6 lg:px-8">
+                <p className="mb-2 px-3 text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#D9AD55]">
+                  Danh mục điều hướng
+                </p>
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                  {navigation.map((item, index) => (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setIsNavigationOpen(false)}
+                      className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+                        index === 0
+                          ? "bg-[#FFF0CC] text-[#302052]"
+                          : "text-white/90 hover:bg-white/10 hover:text-[#FFF0CC]"
+                      }`}
+                    >
+                      <span className="w-6 text-center text-xs font-black text-[#D9AD55]">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <span>{item.label}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </nav>
+          )}
         </header>
 
         {/* Banner chính */}

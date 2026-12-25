@@ -1,0 +1,13 @@
+﻿{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yeupi",
+  "compatibility_date": "2026-11-28",
+  "d1_databases": [
+    {
+      "binding": "YEUPI_DB",
+      "database_name": "yeupi-db",
+      "database_id": "691d95b5-f880-4cd9-bf32-7884f684bb1c",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+﻿            success: true,
+            image: {
+                id: imageId,
+                url: `/api/products/images/${encodeURIComponent(imageId)}`,
+                altText,
+                displayOrder: total,
+                isPrimary: isPrimary === 1,
+            },
+        }, 201);
+    } catch (error) {
+        if (objectKey) await env.PRODUCT_IMAGES.delete(objectKey).catch(() => undefined);
+        console.error("Seller product image upload failed:", error);
+        return json({ success: false, message: "KhÃ´ng thá»ƒ táº£i áº£nh lÃªn. Vui lÃ²ng thá»­ láº¡i.", code: "IMAGE_UPLOAD_FAILED" }, 500);
+    }
+}
+
+export async function DELETE(
+    request: Request,
+    context: { params: Promise<{ productId: string }> },
+): Promise<Response> {
+    const principal = await getAuthenticatedPrincipal(env.YEUPI_DB, request).catch(() => null);
+    if (!principal) return json({ success: false, message: "Vui lÃ²ng Ä‘Äƒng nháº­p.", code: "UNAUTHENTICATED" }, 401);
+    try {
+        const { productId } = await context.params;
+        const product = await getOwnerProduct(productId, principal.userId);
+        if (!product) return json({ success: false, message: "KhÃ´ng tÃ¬m tháº¥y sáº£n pháº©m thuá»™c gian hÃ ng cá»§a báº¡n.", code: "PRODUCT_NOT_FOUND" }, 404);
+        if (product.product_status !== "draft" && product.product_status !== "rejected") {
+            return json({ success: false, message: "KhÃ´ng thá»ƒ xÃ³a áº£nh khi sáº£n pháº©m Ä‘ang chá» duyá»‡t hoáº·c Ä‘Ã£ Ä‘Æ°á»£c duyá»‡t.", code: "PRODUCT_NOT_EDITABLE" }, 409);
+        }
+        const body = await request.json().catch(() => null) as { imageId?: unknown } | null;
+        if (!body || typeof body.imageId !== "string") return json({ success: false, message: "MÃ£ áº£nh khÃ´ng há»£p lá»‡.", code: "INVALID_IMAGE_ID" }, 400);
+        const image = await env.YEUPI_DB.prepare(
+            `SELECT id, image_url FROM product_images WHERE id = ? AND product_id = ? LIMIT 1`,
+        ).bind(body.imageId, productId).first<{ id: string; image_url: string }>();
+        if (!image) return json({ success: false, message: "KhÃ´ng tÃ¬m tháº¥y áº£nh.", code: "IMAGE_NOT_FOUND" }, 404);
+        const key = image.image_url.startsWith("r2://") ? image.image_url.slice(5) : null;
+        await env.YEUPI_DB.prepare("DELETE FROM product_images WHERE id = ? AND product_id = ?").bind(body.imageId, productId).run();
+        if (key) await env.PRODUCT_IMAGES.delete(key);
+        const remaining = await env.YEUPI_DB.prepare(
+            "SELECT id FROM product_images WHERE product_id = ? ORDER BY display_order, created_at LIMIT 1",
+        ).bind(productId).first<{ id: string }>();
+        if (remaining) {
+            await env.YEUPI_DB.prepare("UPDATE product_images SET is_primary = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE product_id = ?").bind(remaining.id, productId).run();
+        }
+        return json({ success: true });
+    } catch (error) {
+        console.error("Seller product image deletion failed:", error);
+        return json({ success: false, message: "KhÃ´ng thá»ƒ xÃ³a áº£nh.", code: "IMAGE_DELETE_FAILED" }, 500);
+    }
+}

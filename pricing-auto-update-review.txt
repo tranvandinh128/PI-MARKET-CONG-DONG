@@ -1,0 +1,1342 @@
+========== lib\pricing\settings.ts ==========
+import {
+    quoteGoodsInPi,
+} from "@/src/lib/pricing";
+
+import type {
+    PricingConfig,
+    PricingMode,
+    PricingRoundingMode,
+    PriceDisplayMode,
+} from "@/lib/pricing/types";
+
+interface PricingDatabase {
+    prepare(query: string): D1PreparedStatement;
+    batch<T = unknown>(
+        statements: D1PreparedStatement[],
+    ): Promise<D1Result<T>[]>;
+}
+
+interface PricingSettingsRow {
+    pricing_mode: PricingMode;
+    display_mode: PriceDisplayMode;
+    is_enabled: number;
+    fixed_vnd_per_pi: string | null;
+    usdt_vnd_rate: string | null;
+    rounding_mode: PricingRoundingMode | null;
+    pi_decimals: number | null;
+    market_max_age_seconds: number | null;
+    version: number;
+    updated_at: string;
+}
+
+interface PricingSnapshotRow {
+    pi_usdt_rate: string;
+    observed_at: string;
+}
+
+export interface AdminPricingSettings {
+    pricingMode: PricingMode;
+    displayMode: PriceDisplayMode;
+    enabled: boolean;
+    fixedVndPerPi: string | null;
+    usdtVndRate: string | null;
+    roundingMode: PricingRoundingMode | null;
+    piDecimals: number | null;
+    marketMaxAgeSeconds: number | null;
+    version: number;
+    updatedAt: string;
+    latestMarketRate: {
+        piUsdtRate: string;
+        observedAt: string;
+    } | null;
+}
+
+export interface PublicPricingSettings {
+    displayMode: PriceDisplayMode;
+    enabled: boolean;
+    pricingMode: PricingMode;
+    piDecimals: number | null;
+    roundingMode: PricingRoundingMode | null;
+    rate: PricingConfig | null;
+    unavailableReason: string | null;
+}
+
+export interface UpdatePricingInput {
+    pricingMode: PricingMode;
+    displayMode: PriceDisplayMode;
+    enabled: boolean;
+    fixedVndPerPi: string | null;
+    usdtVndRate: string | null;
+    roundingMode: PricingRoundingMode | null;
+    piDecimals: number | null;
+    marketMaxAgeSeconds: number | null;
+    version: number;
+}
+
+interface MutationResult {
+    meta: {
+        changes: number;
+    };
+}
+
+export class PricingSettingsError extends Error {
+    readonly code: "invalid_input" | "version_conflict" | "market_rate_unavailable";
+
+    constructor(
+        code: "invalid_input" | "version_conflict" | "market_rate_unavailable",
+        message: string,
+    ) {
+        super(message);
+        this.name = "PricingSettingsError";
+        this.code = code;
+    }
+}
+
+function isPositiveDecimal(value: string): boolean {
+    return (
+        value.length <= 40 &&
+        /^\d+(?:\.\d+)?$/.test(value) &&
+        /[1-9]/.test(value)
+    );
+}
+
+function asIsoTimestamp(value: string): string | null {
+    const normalized = value.includes("T")
+        ? value
+        : `${value.replace(" ", "T")}Z`;
+    const timestamp = Date.parse(normalized);
+    if (!Number.isFinite(timestamp)) return null;
+    return new Date(timestamp).toISOString();
+}
+
+function validateInput(input: UpdatePricingInput): void {
+    if (
+        (input.pricingMode !== "FIXED" &&
+            input.pricingMode !== "OKX_REFERENCE") ||
+        (input.displayMode !== "PI" &&
+            input.displayMode !== "VND" &&
+            input.displayMode !== "BOTH") ||
+        typeof input.enabled !== "boolean" ||
+        !Number.isSafeInteger(input.version) ||
+        input.version < 0 ||
+        (input.roundingMode !== null &&
+            input.roundingMode !== "ceil" &&
+            input.roundingMode !== "floor" &&
+            input.roundingMode !== "half_up") ||
+        (input.piDecimals !== null &&
+            (!Number.isInteger(input.piDecimals) ||
+                input.piDecimals < 0 ||
+                input.piDecimals > 12)) ||
+        (input.marketMaxAgeSeconds !== null &&
+            (!Number.isSafeInteger(input.marketMaxAgeSeconds) ||
+                input.marketMaxAgeSeconds < 1))
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cấu hình giá không hợp lệ.",
+        );
+    }
+
+    if (
+        input.fixedVndPerPi !== null &&
+        !isPositiveDecimal(input.fixedVndPerPi)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Tỷ giá cố định phải là số thập phân dương.",
+        );
+    }
+    if (
+        input.usdtVndRate !== null &&
+        !isPositiveDecimal(input.usdtVndRate)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Tỷ giá USDT/VNĐ phải là số thập phân dương.",
+        );
+    }
+
+    if (input.pricingMode === "FIXED" && input.usdtVndRate !== null) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Chế độ cố định không nhận tỷ giá USDT/VNĐ.",
+        );
+    }
+    if (
+        input.pricingMode === "OKX_REFERENCE" &&
+        input.fixedVndPerPi !== null
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Chế độ tham chiếu OKX không nhận tỷ giá Pi cố định.",
+        );
+    }
+
+    if (
+        input.enabled &&
+        (input.roundingMode === null || input.piDecimals === null)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Cần chọn quy tắc làm tròn và số chữ số Pi trước khi bật giá Pi.",
+        );
+    }
+    if (
+        input.enabled &&
+        input.pricingMode === "FIXED" &&
+        input.fixedVndPerPi === null
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Nhập tỷ giá VNĐ/Pi trước khi bật chế độ cố định.",
+        );
+    }
+    if (
+        input.enabled &&
+        input.pricingMode === "OKX_REFERENCE" &&
+        (input.usdtVndRate === null ||
+            input.marketMaxAgeSeconds === null)
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Chế độ OKX cần tỷ giá USDT/VNĐ và giới hạn độ cũ của dữ liệu.",
+        );
+    }
+}
+
+async function getSettingsRow(
+    db: PricingDatabase,
+): Promise<PricingSettingsRow> {
+    const settings = await db
+        .prepare(
+            `SELECT pricing_mode, display_mode, is_enabled,
+                    fixed_vnd_per_pi, usdt_vnd_rate, rounding_mode,
+                    pi_decimals, market_max_age_seconds, version, updated_at
+             FROM global_pricing_settings
+             WHERE id = 1
+             LIMIT 1`,
+        )
+        .first<PricingSettingsRow>();
+
+    if (!settings) {
+        throw new Error("Global pricing settings row is missing.");
+    }
+    return settings;
+}
+
+async function getLatestMarketSnapshot(
+    db: PricingDatabase,
+): Promise<PricingSnapshotRow | null> {
+    return db
+        .prepare(
+            `SELECT pi_usdt_rate, observed_at
+             FROM pricing_rate_snapshots
+             ORDER BY observed_at DESC, id DESC
+             LIMIT 1`,
+        )
+        .first<PricingSnapshotRow>();
+}
+
+function isFresh(
+    observedAt: string,
+    maxAgeSeconds: number | null,
+): boolean {
+    if (maxAgeSeconds === null) return false;
+    const isoTimestamp = asIsoTimestamp(observedAt);
+    const timestamp = isoTimestamp ? Date.parse(isoTimestamp) : Number.NaN;
+    const ageMilliseconds = Date.now() - timestamp;
+    return (
+        Number.isFinite(timestamp) &&
+        ageMilliseconds >= 0 &&
+        ageMilliseconds <= maxAgeSeconds * 1000
+    );
+}
+
+export async function getAdminPricingSettings(
+    db: PricingDatabase,
+): Promise<AdminPricingSettings> {
+    const [settings, snapshot] = await Promise.all([
+        getSettingsRow(db),
+        getLatestMarketSnapshot(db),
+    ]);
+
+    return {
+        pricingMode: settings.pricing_mode,
+        displayMode: settings.display_mode,
+        enabled: settings.is_enabled === 1,
+        fixedVndPerPi: settings.fixed_vnd_per_pi,
+        usdtVndRate: settings.usdt_vnd_rate,
+        roundingMode: settings.rounding_mode,
+        piDecimals: settings.pi_decimals,
+        marketMaxAgeSeconds: settings.market_max_age_seconds,
+        version: settings.version,
+        updatedAt: settings.updated_at,
+        latestMarketRate: snapshot
+            ? {
+                piUsdtRate: snapshot.pi_usdt_rate,
+                observedAt: snapshot.observed_at,
+            }
+            : null,
+    };
+}
+
+export async function getPublicPricingSettings(
+    db: PricingDatabase,
+): Promise<PublicPricingSettings> {
+    const settings = await getSettingsRow(db);
+    const base = {
+        displayMode: settings.display_mode,
+        enabled: settings.is_enabled === 1,
+        pricingMode: settings.pricing_mode,
+        piDecimals: settings.pi_decimals,
+        roundingMode: settings.rounding_mode,
+    };
+
+    if (!settings.is_enabled || !settings.rounding_mode) {
+        return {
+            ...base,
+            rate: null,
+            unavailableReason: "Giá Pi chưa được Super Admin kích hoạt.",
+        };
+    }
+
+    if (settings.pricing_mode === "FIXED") {
+        const observedAt = asIsoTimestamp(settings.updated_at);
+        if (!settings.fixed_vnd_per_pi || !observedAt) {
+            return {
+                ...base,
+                rate: null,
+                unavailableReason: "Cấu hình giá cố định chưa hoàn chỉnh.",
+            };
+        }
+
+        return {
+            ...base,
+            rate: {
+                mode: "FIXED",
+                fixedVndPerPi: settings.fixed_vnd_per_pi,
+                roundingMode: settings.rounding_mode,
+                observedAt,
+            },
+            unavailableReason: null,
+        };
+    }
+
+    const snapshot = await getLatestMarketSnapshot(db);
+    if (
+        !snapshot ||
+        !settings.usdt_vnd_rate ||
+        !isFresh(snapshot.observed_at, settings.market_max_age_seconds) ||
+        !asIsoTimestamp(snapshot.observed_at)
+    ) {
+        return {
+            ...base,
+            rate: null,
+            unavailableReason:
+                "Tỷ giá OKX chưa có hoặc đã quá thời hạn cho phép; giá Pi đang tạm ẩn.",
+        };
+    }
+
+    return {
+        ...base,
+        rate: {
+            mode: "OKX_REFERENCE",
+            piUsdt: snapshot.pi_usdt_rate,
+            usdtVnd: settings.usdt_vnd_rate,
+            source: "OKX:PI-USDT",
+            roundingMode: settings.rounding_mode,
+            observedAt: asIsoTimestamp(snapshot.observed_at) as string,
+        },
+        unavailableReason: null,
+    };
+}
+
+export async function saveGlobalPricingSettings(
+    db: PricingDatabase,
+    actorUserId: string,
+    input: UpdatePricingInput,
+): Promise<void> {
+    validateInput(input);
+
+    // Read the current row before deciding whether this request is a no-op.
+    // A stale form must never be treated as a successful no-op.
+    const current = await getSettingsRow(db);
+    if (current.version !== input.version) {
+        throw new PricingSettingsError(
+            "version_conflict",
+            "Cấu hình đã được thay đổi ở phiên khác. Hãy tải lại trước khi lưu.",
+        );
+    }
+
+    const hasChanges =
+        current.pricing_mode !== input.pricingMode ||
+        current.display_mode !== input.displayMode ||
+        current.is_enabled !== Number(input.enabled) ||
+        current.fixed_vnd_per_pi !== input.fixedVndPerPi ||
+        current.usdt_vnd_rate !== input.usdtVndRate ||
+        current.rounding_mode !== input.roundingMode ||
+        current.pi_decimals !== input.piDecimals ||
+        current.market_max_age_seconds !== input.marketMaxAgeSeconds;
+
+    // Do not update the row for an unchanged configuration. This avoids
+    // incrementing version and firing the database audit trigger needlessly.
+    if (!hasChanges) {
+        return;
+    }
+
+    if (input.enabled && input.pricingMode === "OKX_REFERENCE") {
+        const snapshot = await getLatestMarketSnapshot(db);
+        if (
+            !snapshot ||
+            !isFresh(snapshot.observed_at, input.marketMaxAgeSeconds)
+        ) {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "Không thể bật giá OKX khi chưa có tỷ giá PI-USDT còn mới.",
+            );
+        }
+    }
+
+    const result = await db
+        .prepare(
+            `UPDATE global_pricing_settings
+             SET pricing_mode = ?,
+                 display_mode = ?,
+                 is_enabled = ?,
+                 fixed_vnd_per_pi = ?,
+                 usdt_vnd_rate = ?,
+                 rounding_mode = ?,
+                 pi_decimals = ?,
+                 market_max_age_seconds = ?,
+                 version = version + 1,
+                 updated_by_user_id = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = 1
+               AND version = ?`,
+        )
+        .bind(
+            input.pricingMode,
+            input.displayMode,
+            Number(input.enabled),
+            input.fixedVndPerPi,
+            input.usdtVndRate,
+            input.roundingMode,
+            input.piDecimals,
+            input.marketMaxAgeSeconds,
+            actorUserId,
+            input.version,
+        )
+        .run<MutationResult>();
+
+    if (result.meta.changes !== 1) {
+        throw new PricingSettingsError(
+            "version_conflict",
+            "Cấu hình đã được thay đổi ở phiên khác. Hãy tải lại trước khi lưu.",
+        );
+    }
+}
+
+export async function recordOkxMarketRate(
+    db: PricingDatabase,
+    actorUserId: string,
+    piUsdtRate: string,
+    observedAt: string,
+): Promise<void> {
+    if (
+        !isPositiveDecimal(piUsdtRate) ||
+        !asIsoTimestamp(observedAt) ||
+        Date.parse(observedAt) > Date.now()
+    ) {
+        throw new PricingSettingsError(
+            "invalid_input",
+            "Dữ liệu tỷ giá OKX không hợp lệ.",
+        );
+    }
+
+    const result = await db
+        .prepare(
+            `INSERT INTO pricing_rate_snapshots (
+                id, instrument, pi_usdt_rate, observed_at,
+                source, created_by_user_id
+             ) VALUES (?, 'PI-USDT', ?, ?, 'OKX', ?)`,
+        )
+        .bind(
+            crypto.randomUUID(),
+            piUsdtRate,
+            new Date(observedAt).toISOString(),
+            actorUserId,
+        )
+        .run<MutationResult>();
+
+    if (result.meta.changes !== 1) {
+        throw new Error("OKX rate snapshot was not stored.");
+    }
+}
+
+export function quoteProductPriceInPi(
+    priceVnd: number,
+    settings: PublicPricingSettings,
+): string | null {
+    if (
+        !settings.enabled ||
+        !settings.rate ||
+        settings.piDecimals === null ||
+        settings.roundingMode === null
+    ) {
+        return null;
+    }
+
+    return quoteGoodsInPi(priceVnd, {
+        ...settings.rate,
+        roundingMode: settings.roundingMode,
+    }, settings.piDecimals).goodsPiFormatted;
+}
+
+========== tests\pricing.test.mjs ==========
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+
+registerHooks({
+    resolve(specifier, context, nextResolve) {
+        if (specifier.startsWith("@/")) {
+            return nextResolve(
+                new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href,
+                context,
+            );
+        }
+        return nextResolve(specifier, context);
+    },
+});
+
+const {
+    getPublicPricingSettings,
+    PricingSettingsError,
+    quoteProductPriceInPi,
+    recordOkxMarketRate,
+    saveGlobalPricingSettings,
+} = await import("../lib/pricing/settings.ts");
+
+const { quoteGoodsInPi } = await import("../src/lib/pricing.ts");
+
+const migrationPaths = [
+    "../migrations/0001_accounts_and_roles.sql",
+    "../migrations/0002_sellers_and_shops.sql",
+    "../migrations/0003_catalog_products_inventory.sql",
+    "../migrations/0004_admin_governance.sql",
+    "../migrations/0005_seller_application_pending_unique.sql",
+    "../migrations/0006_shopping_cart_items.sql",
+    "../migrations/0007_catalog_demo_products.sql",
+    "../migrations/0008_global_pricing_settings.sql",
+];
+
+function createDatabase() {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec("PRAGMA foreign_keys = ON");
+
+    return {
+        sqlite,
+        d1: {
+            prepare(query) {
+                const statement = sqlite.prepare(query);
+                return {
+                    async first() {
+                        return statement.get() ?? null;
+                    },
+                    async all() {
+                        return { results: statement.all() };
+                    },
+                    bind(...values) {
+                        return {
+                            async first() {
+                                return statement.get(...values) ?? null;
+                            },
+                            async all() {
+                                return { results: statement.all(...values) };
+                            },
+                            async run() {
+                                const result = statement.run(...values);
+                                return {
+                                    meta: {
+                                        changes: Number(result.changes),
+                                    },
+                                };
+                            },
+                        };
+                    },
+                };
+            },
+        },
+        close() {
+            sqlite.close();
+        },
+    };
+}
+
+async function applyMigrations(sqlite) {
+    for (const migrationPath of migrationPaths) {
+        sqlite.exec(
+            await readFile(
+                new URL(migrationPath, import.meta.url),
+                "utf8",
+            ),
+        );
+    }
+}
+
+function insertSuperAdmin(sqlite) {
+    sqlite.prepare(
+        `INSERT INTO users (id, display_name, status, email_verified)
+         VALUES ('pricing-admin', 'Pricing Admin', 'active', 1)`,
+    ).run();
+    sqlite.prepare(
+        `INSERT INTO user_roles (
+            id, user_id, role_id, granted_by, status, expires_at
+         ) VALUES (
+            'pricing-admin-role', 'pricing-admin', 'role_super_admin',
+            'pricing-admin', 'active', NULL
+         )`,
+    ).run();
+}
+
+test("pricing starts fail-closed and fixed rate changes are audited and versioned", async () => {
+    const fixture = createDatabase();
+    try {
+        await applyMigrations(fixture.sqlite);
+        insertSuperAdmin(fixture.sqlite);
+
+        const initial = await getPublicPricingSettings(fixture.d1);
+        assert.equal(initial.enabled, false);
+        assert.equal(initial.displayMode, "BOTH");
+        assert.equal(initial.rate, null);
+
+        await saveGlobalPricingSettings(
+            fixture.d1,
+            "pricing-admin",
+            {
+                pricingMode: "FIXED",
+                displayMode: "BOTH",
+                enabled: true,
+                fixedVndPerPi: "25000",
+                usdtVndRate: null,
+                roundingMode: "half_up",
+                piDecimals: 4,
+                marketMaxAgeSeconds: null,
+                version: 0,
+            },
+        );
+
+        const active = await getPublicPricingSettings(fixture.d1);
+        assert.equal(active.enabled, true);
+        assert.equal(active.rate?.mode, "FIXED");
+        assert.equal(
+            quoteProductPriceInPi(100000, active),
+            "4",
+        );
+        assert.equal(
+            fixture.sqlite
+                .prepare(
+                    `SELECT COUNT(*) AS count
+                     FROM privileged_operation_audit_logs
+                     WHERE action_code = 'pricing.config.update'
+                       AND actor_user_id = 'pricing-admin'`,
+                )
+                .get().count,
+            1,
+        );
+
+        await assert.rejects(
+            saveGlobalPricingSettings(
+                fixture.d1,
+                "pricing-admin",
+                {
+                    pricingMode: "FIXED",
+                    displayMode: "PI",
+                    enabled: true,
+                    fixedVndPerPi: "25000",
+                    usdtVndRate: null,
+                    roundingMode: "half_up",
+                    piDecimals: 4,
+                    marketMaxAgeSeconds: null,
+                    version: 0,
+                },
+            ),
+            (error) =>
+                error instanceof PricingSettingsError &&
+                error.code === "version_conflict",
+        );
+        assert.equal(
+            fixture.sqlite
+                .prepare(
+                    "SELECT version FROM global_pricing_settings WHERE id = 1",
+                )
+                .get().version,
+            1,
+        );
+    } finally {
+        fixture.close();
+    }
+});
+
+test("OKX mode requires an explicit conversion and a fresh market snapshot", async () => {
+    const fixture = createDatabase();
+    try {
+        await applyMigrations(fixture.sqlite);
+        insertSuperAdmin(fixture.sqlite);
+
+        await assert.rejects(
+            saveGlobalPricingSettings(
+                fixture.d1,
+                "pricing-admin",
+                {
+                    pricingMode: "OKX_REFERENCE",
+                    displayMode: "BOTH",
+                    enabled: true,
+                    fixedVndPerPi: null,
+                    usdtVndRate: "25000",
+                    roundingMode: "ceil",
+                    piDecimals: 4,
+                    marketMaxAgeSeconds: 60,
+                    version: 0,
+                },
+            ),
+            (error) =>
+                error instanceof PricingSettingsError &&
+                error.code === "market_rate_unavailable",
+        );
+
+        const observedAt = new Date().toISOString();
+        await recordOkxMarketRate(
+            fixture.d1,
+            "pricing-admin",
+            "2.5",
+            observedAt,
+        );
+        await saveGlobalPricingSettings(
+            fixture.d1,
+            "pricing-admin",
+            {
+                pricingMode: "OKX_REFERENCE",
+                displayMode: "BOTH",
+                enabled: true,
+                fixedVndPerPi: null,
+                usdtVndRate: "25000",
+                roundingMode: "ceil",
+                piDecimals: 4,
+                marketMaxAgeSeconds: 60,
+                version: 0,
+            },
+        );
+
+        const active = await getPublicPricingSettings(fixture.d1);
+        assert.equal(active.rate?.mode, "OKX_REFERENCE");
+        assert.equal(quoteProductPriceInPi(125000, active), "2");
+        assert.equal(
+            fixture.sqlite
+                .prepare(
+                    `SELECT COUNT(*) AS count
+                     FROM privileged_operation_audit_logs
+                     WHERE action_code = 'pricing.market.refresh'
+                       AND actor_user_id = 'pricing-admin'`,
+                )
+                .get().count,
+            1,
+        );
+        fixture.sqlite
+            .prepare(
+                `UPDATE pricing_rate_snapshots
+                 SET observed_at = ?
+                 WHERE source = 'OKX'`,
+            )
+            .run(new Date(Date.now() - 120000).toISOString());
+        const stale = await getPublicPricingSettings(fixture.d1);
+        assert.equal(stale.rate, null);
+        assert.match(stale.unavailableReason, /quá thời hạn/);
+
+        const exactQuote = quoteGoodsInPi(
+            100000,
+            {
+                mode: "FIXED",
+                fixedVndPerPi: "30000",
+                roundingMode: "floor",
+                observedAt,
+            },
+            2,
+        );
+        assert.equal(exactQuote.goodsPiFormatted, "3.33");
+        assert.equal(exactQuote.goodsPiScaled, "333");
+    } finally {
+        fixture.close();
+    }
+});
+
+test("a broken market refresh audit trigger rolls back the rate snapshot", async () => {
+    const fixture = createDatabase();
+    try {
+        await applyMigrations(fixture.sqlite);
+        insertSuperAdmin(fixture.sqlite);
+        fixture.sqlite.exec(
+            `CREATE TRIGGER test_fail_pricing_audit
+             BEFORE INSERT ON privileged_operation_audit_logs
+             WHEN NEW.action_code = 'pricing.market.refresh'
+             BEGIN
+                SELECT RAISE(ABORT, 'pricing_audit_failed');
+             END`,
+        );
+
+        await assert.rejects(
+            recordOkxMarketRate(
+                fixture.d1,
+                "pricing-admin",
+                "2.5",
+                new Date().toISOString(),
+            ),
+            /pricing_audit_failed/,
+        );
+        assert.equal(
+            fixture.sqlite
+                .prepare("SELECT COUNT(*) AS count FROM pricing_rate_snapshots")
+                .get().count,
+            0,
+        );
+    } finally {
+        fixture.close();
+    }
+});
+
+========== app\api\admin\pricing\route.ts ==========
+
+import { env } from "cloudflare:workers";
+import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
+import { writeSecurityAudit } from "@/lib/auth/security-audit";
+import {
+    getAdminPricingSettings,
+    PricingSettingsError,
+    recordOkxMarketRate,
+    saveGlobalPricingSettings,
+    type AdminPricingSettings,
+    type UpdatePricingInput,
+} from "@/lib/pricing/settings";
+
+interface OkxTickerResponse {
+    code: string;
+    data: Array<{
+        instId: string;
+        last: string;
+        ts: string;
+    }>;
+}
+
+function jsonResponse(
+    data: Record<string, unknown>,
+    status = 200,
+): Response {
+    return Response.json(data, {
+        status,
+        headers: {
+            "Cache-Control": "no-store",
+        },
+    });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOkxTicker(
+    value: unknown,
+): value is OkxTickerResponse["data"][number] {
+    return (
+        isRecord(value) &&
+        value.instId === "PI-USDT" &&
+        typeof value.last === "string" &&
+        typeof value.ts === "string" &&
+        /^\d+$/.test(value.ts)
+    );
+}
+
+async function readJsonBody(
+    request: Request,
+): Promise<Record<string, unknown> | null> {
+    const rawLength = request.headers.get("Content-Length");
+    if (rawLength !== null && Number(rawLength) > 4096) return null;
+
+    try {
+        const body: unknown = await request.json();
+        return isRecord(body) ? body : null;
+    } catch {
+        return null;
+    }
+}
+
+async function authorizeSuperAdmin(
+    request: Request,
+): Promise<{ userId: string } | { response: Response }> {
+    try {
+        const principal = await getAuthenticatedPrincipal(
+            env.YEUPI_DB,
+            request,
+        );
+
+        if (!principal) {
+            return {
+                response: jsonResponse(
+                    {
+                        success: false,
+                        message:
+                            "Vui lòng đăng nhập bằng tài khoản đang hoạt động và đã xác minh email.",
+                        code: "UNAUTHENTICATED",
+                    },
+                    401,
+                ),
+            };
+        }
+
+        if (!principal.isSuperAdmin) {
+            return {
+                response: jsonResponse(
+                    {
+                        success: false,
+                        message:
+                            "Chỉ Super Admin được thay đổi giá toàn hệ thống.",
+                        code: "FORBIDDEN",
+                    },
+                    403,
+                ),
+            };
+        }
+
+        return { userId: principal.userId };
+    } catch (error) {
+        console.error("Pricing authorization failed:", error);
+
+        return {
+            response: jsonResponse(
+                {
+                    success: false,
+                    message: "Không thể xác minh quyền quản trị.",
+                    code: "AUTHORIZATION_UNAVAILABLE",
+                },
+                500,
+            ),
+        };
+    }
+}
+
+function mapPricingError(error: unknown): Response {
+    if (error instanceof PricingSettingsError) {
+        const status =
+            error.code === "invalid_input"
+                ? 400
+                : error.code === "version_conflict"
+                    ? 409
+                    : 503;
+
+        return jsonResponse(
+            {
+                success: false,
+                message: error.message,
+                code: error.code.toUpperCase(),
+            },
+            status,
+        );
+    }
+
+    console.error("Pricing settings operation failed:", error);
+
+    return jsonResponse(
+        {
+            success: false,
+            message: "Không thể xử lý cấu hình giá.",
+            code: "PRICING_OPERATION_FAILED",
+        },
+        500,
+    );
+}
+
+function parseUpdateInput(
+    body: Record<string, unknown>,
+): UpdatePricingInput | null {
+    if (
+        (body.pricingMode !== "FIXED" &&
+            body.pricingMode !== "OKX_REFERENCE") ||
+        (body.displayMode !== "PI" &&
+            body.displayMode !== "VND" &&
+            body.displayMode !== "BOTH") ||
+        typeof body.enabled !== "boolean" ||
+        (body.fixedVndPerPi !== null &&
+            typeof body.fixedVndPerPi !== "string") ||
+        (body.usdtVndRate !== null &&
+            typeof body.usdtVndRate !== "string") ||
+        (body.roundingMode !== null &&
+            body.roundingMode !== "ceil" &&
+            body.roundingMode !== "floor" &&
+            body.roundingMode !== "half_up") ||
+        (body.piDecimals !== null &&
+            typeof body.piDecimals !== "number") ||
+        (body.marketMaxAgeSeconds !== null &&
+            typeof body.marketMaxAgeSeconds !== "number") ||
+        typeof body.version !== "number"
+    ) {
+        return null;
+    }
+
+    return {
+        pricingMode: body.pricingMode,
+        displayMode: body.displayMode,
+        enabled: body.enabled,
+        fixedVndPerPi: body.fixedVndPerPi,
+        usdtVndRate: body.usdtVndRate,
+        roundingMode: body.roundingMode,
+        piDecimals: body.piDecimals,
+        marketMaxAgeSeconds: body.marketMaxAgeSeconds,
+        version: body.version,
+    };
+}
+
+function getPricingAuditConfig(settings: AdminPricingSettings) {
+    return {
+        pricingMode: settings.pricingMode,
+        displayMode: settings.displayMode,
+        enabled: settings.enabled,
+        fixedVndPerPi: settings.fixedVndPerPi,
+        usdtVndRate: settings.usdtVndRate,
+        roundingMode: settings.roundingMode,
+        piDecimals: settings.piDecimals,
+        marketMaxAgeSeconds: settings.marketMaxAgeSeconds,
+        version: settings.version,
+        updatedAt: settings.updatedAt,
+    };
+}
+
+export async function GET(request: Request): Promise<Response> {
+    const authorization = await authorizeSuperAdmin(request);
+    if ("response" in authorization) return authorization.response;
+
+    try {
+        const settings = await getAdminPricingSettings(env.YEUPI_DB);
+
+        return jsonResponse({
+            success: true,
+            settings,
+        });
+    } catch (error) {
+        return mapPricingError(error);
+    }
+}
+
+export async function PUT(request: Request): Promise<Response> {
+    const authorization = await authorizeSuperAdmin(request);
+    if ("response" in authorization) return authorization.response;
+
+    const body = await readJsonBody(request);
+    const input = body ? parseUpdateInput(body) : null;
+
+    if (!body || !input) {
+        return jsonResponse(
+            {
+                success: false,
+                message: "Cấu hình giá gửi lên không hợp lệ.",
+                code: "INVALID_INPUT",
+            },
+            400,
+        );
+    }
+
+    try {
+        const previousSettings = await getAdminPricingSettings(
+            env.YEUPI_DB,
+        );
+
+        await saveGlobalPricingSettings(
+            env.YEUPI_DB,
+            authorization.userId,
+            input,
+        );
+
+        const updatedSettings = await getAdminPricingSettings(
+            env.YEUPI_DB,
+        );
+
+        await writeSecurityAudit(
+            env.YEUPI_DB,
+            authorization.userId,
+            "admin_pricing_updated",
+            JSON.stringify({
+                action: "global_pricing_settings_updated",
+                before: getPricingAuditConfig(previousSettings),
+                after: getPricingAuditConfig(updatedSettings),
+            }),
+            request,
+        );
+
+        return jsonResponse({
+            success: true,
+            settings: updatedSettings,
+        });
+    } catch (error) {
+        return mapPricingError(error);
+    }
+}
+
+export async function POST(request: Request): Promise<Response> {
+    const authorization = await authorizeSuperAdmin(request);
+    if ("response" in authorization) return authorization.response;
+
+    const body = await readJsonBody(request);
+
+    if (!body) {
+        return jsonResponse(
+            {
+                success: false,
+                message: "Yêu cầu không hợp lệ.",
+                code: "INVALID_INPUT",
+            },
+            400,
+        );
+    }
+
+    try {
+        const current = await getAdminPricingSettings(env.YEUPI_DB);
+
+        if (
+            current.pricingMode !== "OKX_REFERENCE" ||
+            current.marketMaxAgeSeconds === null
+        ) {
+            return jsonResponse(
+                {
+                    success: false,
+                    message:
+                        "Chọn chế độ OKX và cấu hình thời hạn dữ liệu trước khi làm mới.",
+                    code: "MARKET_MODE_NOT_CONFIGURED",
+                },
+                409,
+            );
+        }
+
+        const controller = new AbortController();
+        const timeout = setTimeout(
+            () => controller.abort(),
+            8000,
+        );
+
+        let response: Response;
+
+        try {
+            response = await fetch(
+                "https://www.okx.com/api/v5/market/ticker?instId=PI-USDT",
+                {
+                    headers: {
+                        Accept: "application/json",
+                    },
+                    signal: controller.signal,
+                },
+            );
+        } catch {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "Không thể kết nối tới OKX.",
+            );
+        } finally {
+            clearTimeout(timeout);
+        }
+
+        if (!response.ok) {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "Không thể lấy dữ liệu tỷ giá từ OKX.",
+            );
+        }
+
+        let payload: unknown;
+
+        try {
+            payload = await response.json();
+        } catch {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "Phản hồi tỷ giá OKX không đọc được.",
+            );
+        }
+
+        if (
+            !isRecord(payload) ||
+            payload.code !== "0" ||
+            !Array.isArray(payload.data) ||
+            payload.data.length === 0 ||
+            !isOkxTicker(payload.data[0])
+        ) {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "Phản hồi tỷ giá OKX không hợp lệ.",
+            );
+        }
+
+        const ticker = payload.data[0];
+        const timestamp = Number(ticker.ts);
+        const ageMilliseconds = Date.now() - timestamp;
+
+        if (
+            !Number.isSafeInteger(timestamp) ||
+            ageMilliseconds < 0 ||
+            ageMilliseconds > current.marketMaxAgeSeconds * 1000
+        ) {
+            throw new PricingSettingsError(
+                "market_rate_unavailable",
+                "Dữ liệu OKX đã quá thời hạn cho phép.",
+            );
+        }
+
+        const observedAt = new Date(timestamp).toISOString();
+
+        await recordOkxMarketRate(
+            env.YEUPI_DB,
+            authorization.userId,
+            ticker.last,
+            observedAt,
+        );
+
+        const updatedSettings = await getAdminPricingSettings(
+            env.YEUPI_DB,
+        );
+
+        await writeSecurityAudit(
+            env.YEUPI_DB,
+            authorization.userId,
+            "admin_pricing_okx_refreshed",
+            JSON.stringify({
+                action: "okx_market_rate_refreshed",
+                instrument: "PI-USDT",
+                rate: ticker.last,
+                observedAt,
+                source: "OKX",
+            }),
+            request,
+        );
+
+        return jsonResponse({
+            success: true,
+            settings: updatedSettings,
+        });
+    } catch (error) {
+        return mapPricingError(error);
+    }
+}
+
+========== lib\pricing\types.ts ==========
+
+/**
+ * PI MARKET CỘNG ĐỒNG
+ * CENTRAL PRICING TYPES
+ *
+ * Nguồn định nghĩa kiểu dữ liệu dùng chung cho toàn bộ
+ * hệ thống định giá Pi.
+ *
+ * Nguyên tắc:
+ * - Super Admin quản lý nguồn giá và tỷ giá Pi toàn hệ thống.
+ * - Người bán chỉ nhập giá sản phẩm bằng VND.
+ * - Hệ thống tự tính giá tương ứng bằng Pi.
+ * - Người bán chỉ lựa chọn cách hiển thị giá.
+ */
+
+/**
+ * Phương thức xác định tỷ giá Pi toàn hệ thống.
+ *
+ * FIXED:
+ * Super Admin thiết lập trực tiếp tỷ giá VND/Pi.
+ *
+ * OKX_REFERENCE:
+ * Tỷ giá Pi được tính từ PI/USDT trên OKX
+ * nhân với tỷ giá USDT/VND do Super Admin thiết lập.
+ */
+export type PricingMode =
+    | "FIXED"
+    | "OKX_REFERENCE";
+
+/**
+ * Cách hiển thị giá sản phẩm.
+ *
+ * Đây là lựa chọn hiển thị, không phải quyền thiết lập tỷ giá.
+ */
+export type PriceDisplayMode =
+    | "PI"
+    | "VND"
+    | "BOTH";
+
+/**
+ * Quy tắc làm tròn khi chuyển đổi giá VND sang Pi.
+ */
+export type PricingRoundingMode =
+    | "ceil"
+    | "floor"
+    | "half_up";
+
+/**
+ * Cấu hình tỷ giá được sử dụng để tính giá sản phẩm.
+ *
+ * FIXED:
+ * - Chỉ sử dụng fixedVndPerPi.
+ *
+ * OKX_REFERENCE:
+ * - Sử dụng piUsdt.
+ * - Sử dụng usdtVnd.
+ * - Bắt buộc xác định source.
+ *
+ * observedAt là thời điểm ghi nhận tỷ giá.
+ */
+export interface PricingConfig {
+    mode: PricingMode;
+
+    fixedVndPerPi?: string;
+
+    piUsdt?: string;
+
+    usdtVnd?: string;
+
+    source?: string;
+
+    observedAt?: string;
+
+    roundingMode?: PricingRoundingMode;
+}
+
+/**
+ * Kết quả tính toán giá sản phẩm bằng Pi.
+ *
+ * Các giá trị tiền tệ và tỷ giá được giữ theo
+ * định dạng phù hợp với logic tính toán hiện tại.
+ */
+export interface PiQuote {
+    /** Tỷ giá VND tương ứng với 1 Pi. */
+    vndPerPi: number;
+
+    /** Giá sản phẩm bằng VND. */
+    goodsVnd: number;
+
+    /** Giá sản phẩm bằng Pi. */
+    goodsPi: number;
+
+    /** Giá Pi đã định dạng để hiển thị. */
+    goodsPiFormatted: string;
+
+    /** Giá Pi biểu diễn dưới dạng số nguyên đã nhân hệ số thập phân. */
+    goodsPiScaled: string;
+
+    /** Số chữ số thập phân của Pi. */
+    decimals: number;
+
+    /** Quy tắc làm tròn được áp dụng. */
+    roundingMode: PricingRoundingMode;
+
+    /** Phương thức định giá đã sử dụng. */
+    mode: PricingMode;
+
+    /** Nguồn tỷ giá được sử dụng. */
+    source: string;
+
+    /** Thời điểm ghi nhận tỷ giá. */
+    observedAt: string;
+}
