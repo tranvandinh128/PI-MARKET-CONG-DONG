@@ -23,6 +23,15 @@ interface SetupApplication {
 
 type ShopImageType = "logo" | "banner";
 
+function formatDate(value: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return new Intl.DateTimeFormat("vi-VN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+    }).format(date);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -63,6 +72,7 @@ export default function SellerShopPage() {
     const [successMessage, setSuccessMessage] = useState("");
     const [imageError, setImageError] = useState("");
     const [imageSuccess, setImageSuccess] = useState("");
+    const [copiedSlug, setCopiedSlug] = useState(false);
 
     const loadShop = useCallback(async () => {
         setIsLoading(true);
@@ -121,6 +131,20 @@ export default function SellerShopPage() {
     useEffect(() => {
         void loadShop();
     }, [loadShop]);
+
+    async function handleCopySlug() {
+        if (!shop?.shop_slug || !navigator.clipboard?.writeText) {
+            setErrorMessage("Trình duyệt không hỗ trợ sao chép. Anh có thể chọn và sao chép mã gian hàng thủ công.");
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(shop.shop_slug);
+            setCopiedSlug(true);
+            window.setTimeout(() => setCopiedSlug(false), 2000);
+        } catch {
+            setErrorMessage("Không thể sao chép mã gian hàng. Anh vui lòng sao chép thủ công.");
+        }
+    }
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -449,17 +473,39 @@ export default function SellerShopPage() {
 
                     {!isLoading && shop && (
                         <div className="grid gap-8">
-                            <form onSubmit={handleSubmit} className="grid gap-5">
-                                <div>
-                                    <p className="text-xs font-semibold text-[#777184]">
-                                        Trạng thái gian hàng
-                                    </p>
-                                    <p className="mt-1 text-sm font-bold text-[#302052]">
-                                        {shop.shop_status === "active"
-                                            ? "Đang hoạt động"
-                                            : shop.shop_status}
-                                    </p>
+                            <div className="rounded-2xl border border-[#E5DFED] bg-[#FAF8FC] p-5">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <p className="text-xs font-semibold uppercase tracking-wide text-[#777184]">
+                                            Tổng quan gian hàng
+                                        </p>
+                                        <h2 className="mt-1 text-xl font-black text-[#302052]">
+                                            {shop.shop_name}
+                                        </h2>
+                                    </div>
+                                    <span className={`rounded-full px-3 py-1 text-xs font-bold ${shop.shop_status === "active" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"}`}>
+                                        {shop.shop_status === "active" ? "Đang hoạt động" : shop.shop_status}
+                                    </span>
                                 </div>
+                                <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                                    <div className="rounded-xl bg-white p-3">
+                                        <p className="text-xs text-[#777184]">Mã đường dẫn gian hàng</p>
+                                        <p className="mt-1 break-all font-semibold text-[#302052]">{shop.shop_slug}</p>
+                                        <button type="button" onClick={() => void handleCopySlug()} className="mt-2 text-xs font-bold text-[#60468E] underline">
+                                            {copiedSlug ? "Đã sao chép" : "Sao chép mã gian hàng"}
+                                        </button>
+                                    </div>
+                                    <div className="rounded-xl bg-white p-3">
+                                        <p className="text-xs text-[#777184]">Cập nhật gần nhất</p>
+                                        <p className="mt-1 font-semibold text-[#302052]">{formatDate(shop.updated_at)}</p>
+                                    </div>
+                                </div>
+                                <p className="mt-3 text-xs leading-5 text-[#777184]">
+                                    Mã gian hàng được hệ thống tạo tự động. Việc chỉnh sửa tên và mô tả bên dưới không làm thay đổi quyền sở hữu hoặc quyền phê duyệt sản phẩm.
+                                </p>
+                            </div>
+
+                            <form onSubmit={handleSubmit} className="grid gap-5">
 
                                 <label className="grid gap-2 text-sm font-semibold text-[#302052]">
                                     Tên gian hàng
@@ -471,6 +517,7 @@ export default function SellerShopPage() {
                                         onChange={(e) => setShopName(e.target.value)}
                                         className={inputClass}
                                     />
+                                    <span className="text-right text-xs font-normal text-[#777184]">{shopName.length}/120 ký tự</span>
                                 </label>
 
                                 <label className="grid gap-2 text-sm font-semibold text-[#302052]">
@@ -511,7 +558,7 @@ export default function SellerShopPage() {
                                 </h2>
                                 <p className="mt-1 text-sm leading-6 text-[#777184]">
                                     Logo và ảnh bìa giúp khách hàng nhận diện gian hàng của anh.
-                                    Chấp nhận JPG, PNG và WebP.
+                                    Chấp nhận JPG, PNG và WebP. Tải ảnh mới lên sẽ thay thế ảnh cùng loại đang sử dụng.
                                 </p>
 
                                 {imageError && (

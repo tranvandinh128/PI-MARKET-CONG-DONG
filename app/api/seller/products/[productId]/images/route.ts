@@ -4,6 +4,7 @@ import { getActiveSellerShopId } from "@/lib/seller/products";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGES_PER_PRODUCT = 5;
+const MAX_JSON_BYTES = 16 * 1024;
 const ALLOWED_TYPES = new Map<string, { extension: string; contentType: string }>([
     ["image/jpeg", { extension: "jpg", contentType: "image/jpeg" }],
     ["image/png", { extension: "png", contentType: "image/png" }],
@@ -52,6 +53,21 @@ function detectImageType(bytes: Uint8Array): string | null {
     return null;
 }
 
+async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+    const contentLength = Number(request.headers.get("Content-Length") ?? "0");
+    if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BYTES) return null;
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > MAX_JSON_BYTES) return null;
+    try {
+        const value: unknown = JSON.parse(text);
+        return value && typeof value === "object" && !Array.isArray(value)
+            ? value as Record<string, unknown>
+            : null;
+    } catch {
+        return null;
+    }
+}
+
 async function getOwnerProduct(
     productId: string,
     userId: string,
@@ -63,6 +79,10 @@ async function getOwnerProduct(
          WHERE id = ? AND shop_id = ?
          LIMIT 1`,
     ).bind(productId, shopId).first<ProductOwnerRecord>();
+}
+
+function canManageImages(status: string): boolean {
+    return status === "draft" || status === "rejected";
 }
 
 export async function GET(
@@ -108,7 +128,7 @@ export async function POST(
         const { productId } = await context.params;
         const product = await getOwnerProduct(productId, principal.userId);
         if (!product) return json({ success: false, message: "Không tìm thấy sản phẩm thuộc gian hàng của bạn.", code: "PRODUCT_NOT_FOUND" }, 404);
-        if (product.product_status !== "draft" && product.product_status !== "rejected") {
+        if (!canManageImages(product.product_status)) {
             return json({ success: false, message: "Chỉ được thêm ảnh khi sản phẩm ở trạng thái nháp hoặc cần chỉnh sửa.", code: "PRODUCT_NOT_EDITABLE" }, 409);
         }
 
@@ -162,6 +182,81 @@ export async function POST(
     }
 }
 
+/**
+ * PATCH actions:
+ * - { action: "set-primary", imageId }
+ * - { action: "reorder", imageIds: [id, ...] } // must contain every image exactly once
+ * - { action: "update-alt-text", imageId, altText }
+ */
+export async function PATCH(
+    request: Request,
+    context: { params: Promise<{ productId: string }> },
+): Promise<Response> {
+    const principal = await getAuthenticatedPrincipal(env.YEUPI_DB, request).catch(() => null);
+    if (!principal) return json({ success: false, message: "Vui lòng đăng nhập.", code: "UNAUTHENTICATED" }, 401);
+    try {
+        const { productId } = await context.params;
+        const product = await getOwnerProduct(productId, principal.userId);
+        if (!product) return json({ success: false, message: "Không tìm thấy sản phẩm thuộc gian hàng của bạn.", code: "PRODUCT_NOT_FOUND" }, 404);
+        if (!canManageImages(product.product_status)) {
+            return json({ success: false, message: "Chỉ được thay đổi ảnh khi sản phẩm ở trạng thái nháp hoặc cần chỉnh sửa.", code: "PRODUCT_NOT_EDITABLE" }, 409);
+        }
+        const body = await readJson(request);
+        if (!body) return json({ success: false, message: "Dữ liệu JSON không hợp lệ hoặc vượt dung lượng cho phép.", code: "INVALID_JSON" }, 400);
+
+        const imagesResult = await env.YEUPI_DB.prepare(
+            "SELECT id FROM product_images WHERE product_id = ? ORDER BY display_order, created_at",
+        ).bind(productId).all<{ id: string }>();
+        const currentIds = imagesResult.results.map((image) => image.id);
+        if (currentIds.length === 0) return json({ success: false, message: "Sản phẩm chưa có ảnh.", code: "NO_IMAGES" }, 409);
+
+        if (body.action === "set-primary") {
+            if (typeof body.imageId !== "string" || !currentIds.includes(body.imageId)) {
+                return json({ success: false, message: "Không tìm thấy ảnh thuộc sản phẩm này.", code: "IMAGE_NOT_FOUND" }, 404);
+            }
+            await env.YEUPI_DB.batch([
+                env.YEUPI_DB.prepare("UPDATE product_images SET is_primary = 0 WHERE product_id = ?").bind(productId),
+                env.YEUPI_DB.prepare("UPDATE product_images SET is_primary = 1 WHERE id = ? AND product_id = ?").bind(body.imageId, productId),
+            ]);
+            return json({ success: true, primaryImageId: body.imageId });
+        }
+
+        if (body.action === "reorder") {
+            if (!Array.isArray(body.imageIds) || body.imageIds.length !== currentIds.length ||
+                body.imageIds.some((id) => typeof id !== "string") ||
+                new Set(body.imageIds).size !== currentIds.length ||
+                currentIds.some((id) => !(body.imageIds as string[]).includes(id))) {
+                return json({ success: false, message: "Danh sách sắp xếp phải chứa đầy đủ mỗi ảnh đúng một lần.", code: "INVALID_IMAGE_ORDER" }, 400);
+            }
+            await env.YEUPI_DB.batch((body.imageIds as string[]).map((id, index) =>
+                env.YEUPI_DB.prepare(
+                    "UPDATE product_images SET display_order = ? WHERE id = ? AND product_id = ?",
+                ).bind(index, id, productId),
+            ));
+            return json({ success: true, imageIds: body.imageIds });
+        }
+
+        if (body.action === "update-alt-text") {
+            if (typeof body.imageId !== "string" || !currentIds.includes(body.imageId)) {
+                return json({ success: false, message: "Không tìm thấy ảnh thuộc sản phẩm này.", code: "IMAGE_NOT_FOUND" }, 404);
+            }
+            if (typeof body.altText !== "string") {
+                return json({ success: false, message: "Mô tả ảnh không hợp lệ.", code: "INVALID_ALT_TEXT" }, 400);
+            }
+            const altText = body.altText.trim().slice(0, 250);
+            await env.YEUPI_DB.prepare(
+                "UPDATE product_images SET alt_text = ? WHERE id = ? AND product_id = ?",
+            ).bind(altText || null, body.imageId, productId).run();
+            return json({ success: true, imageId: body.imageId, altText: altText || null });
+        }
+
+        return json({ success: false, message: "Thao tác ảnh không được hỗ trợ.", code: "UNSUPPORTED_IMAGE_ACTION" }, 400);
+    } catch (error) {
+        console.error("Seller product image update failed:", error);
+        return json({ success: false, message: "Không thể cập nhật ảnh sản phẩm.", code: "IMAGE_UPDATE_FAILED" }, 500);
+    }
+}
+
 export async function DELETE(
     request: Request,
     context: { params: Promise<{ productId: string }> },
@@ -172,10 +267,10 @@ export async function DELETE(
         const { productId } = await context.params;
         const product = await getOwnerProduct(productId, principal.userId);
         if (!product) return json({ success: false, message: "Không tìm thấy sản phẩm thuộc gian hàng của bạn.", code: "PRODUCT_NOT_FOUND" }, 404);
-        if (product.product_status !== "draft" && product.product_status !== "rejected") {
+        if (!canManageImages(product.product_status)) {
             return json({ success: false, message: "Không thể xóa ảnh khi sản phẩm đang chờ duyệt hoặc đã được duyệt.", code: "PRODUCT_NOT_EDITABLE" }, 409);
         }
-        const body = await request.json().catch(() => null) as { imageId?: unknown } | null;
+        const body = await readJson(request);
         if (!body || typeof body.imageId !== "string") return json({ success: false, message: "Mã ảnh không hợp lệ.", code: "INVALID_IMAGE_ID" }, 400);
         const image = await env.YEUPI_DB.prepare(
             `SELECT id, image_url FROM product_images WHERE id = ? AND product_id = ? LIMIT 1`,
@@ -183,14 +278,16 @@ export async function DELETE(
         if (!image) return json({ success: false, message: "Không tìm thấy ảnh.", code: "IMAGE_NOT_FOUND" }, 404);
         const key = image.image_url.startsWith("r2://") ? image.image_url.slice(5) : null;
         await env.YEUPI_DB.prepare("DELETE FROM product_images WHERE id = ? AND product_id = ?").bind(body.imageId, productId).run();
-        if (key) await env.PRODUCT_IMAGES.delete(key);
+        if (key) await env.PRODUCT_IMAGES.delete(key).catch((error) => {
+            console.error("Seller product image object cleanup failed:", error);
+        });
         const remaining = await env.YEUPI_DB.prepare(
             "SELECT id FROM product_images WHERE product_id = ? ORDER BY display_order, created_at LIMIT 1",
         ).bind(productId).first<{ id: string }>();
         if (remaining) {
             await env.YEUPI_DB.prepare("UPDATE product_images SET is_primary = CASE WHEN id = ? THEN 1 ELSE 0 END WHERE product_id = ?").bind(remaining.id, productId).run();
         }
-        return json({ success: true });
+        return json({ success: true, nextPrimaryImageId: remaining?.id ?? null });
     } catch (error) {
         console.error("Seller product image deletion failed:", error);
         return json({ success: false, message: "Không thể xóa ảnh.", code: "IMAGE_DELETE_FAILED" }, 500);

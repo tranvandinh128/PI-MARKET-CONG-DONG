@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 interface ProductImage {
@@ -63,6 +63,27 @@ export default function SellerProductsPage() {
     const [editingProductId, setEditingProductId] = useState<string | null>(
         null,
     );
+    const [searchTerm, setSearchTerm] = useState("");
+    const [statusFilter, setStatusFilter] = useState("all");
+
+    const productCounts = useMemo(() => ({
+        all: products.length,
+        draft: products.filter((item) => item.product_status === "draft").length,
+        pending: products.filter((item) => item.product_status === "pending_review").length,
+        rejected: products.filter((item) => item.product_status === "rejected").length,
+        approved: products.filter((item) => item.product_status === "approved").length,
+    }), [products]);
+
+    const filteredProducts = useMemo(() => {
+        const normalizedSearch = searchTerm.trim().toLocaleLowerCase("vi-VN");
+        return products.filter((product) => {
+            const matchesSearch = !normalizedSearch ||
+                product.product_name.toLocaleLowerCase("vi-VN").includes(normalizedSearch) ||
+                (product.short_description ?? "").toLocaleLowerCase("vi-VN").includes(normalizedSearch);
+            const matchesStatus = statusFilter === "all" || product.product_status === statusFilter;
+            return matchesSearch && matchesStatus;
+        });
+    }, [products, searchTerm, statusFilter]);
 
     const loadProducts = useCallback(async () => {
         setIsLoading(true);
@@ -404,9 +425,55 @@ export default function SellerProductsPage() {
                 </section>
 
                 <section className="mt-6 rounded-2xl border border-[#E5DFED] bg-white p-6 shadow-sm sm:p-8">
-                    <h2 className="text-lg font-extrabold text-[#302052]">
-                        Danh sách sản phẩm
-                    </h2>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <h2 className="text-lg font-extrabold text-[#302052]">
+                                Danh sách sản phẩm
+                            </h2>
+                            <p className="mt-1 text-xs text-[#625D70]">
+                                Quản lý sản phẩm thuộc gian hàng của anh. Quyền duyệt công khai vẫn thuộc Super Admin.
+                            </p>
+                        </div>
+                        <button type="button" onClick={() => void loadProducts()} disabled={isLoading}
+                            className="w-fit rounded-full border border-[#DED4EC] px-4 py-2 text-xs font-bold text-[#302052] hover:bg-[#F7F4FA] disabled:opacity-50">
+                            {isLoading ? "Đang tải…" : "Làm mới danh sách"}
+                        </button>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                        {[
+                            { key: "all", label: "Tất cả", count: productCounts.all },
+                            { key: "draft", label: "Bản nháp", count: productCounts.draft },
+                            { key: "pending_review", label: "Chờ duyệt", count: productCounts.pending },
+                            { key: "rejected", label: "Cần sửa", count: productCounts.rejected },
+                            { key: "approved", label: "Đã duyệt", count: productCounts.approved },
+                        ].map((item) => (
+                            <button key={item.key} type="button" onClick={() => setStatusFilter(item.key)}
+                                aria-pressed={statusFilter === item.key}
+                                className={`rounded-xl border p-3 text-left transition ${statusFilter === item.key ? "border-[#60468E] bg-[#F1ECF8]" : "border-[#E5DFED] bg-[#FCFAFE] hover:bg-[#F7F4FA]"}`}>
+                                <span className="block text-xs font-semibold text-[#625D70]">{item.label}</span>
+                                <span className="mt-1 block text-xl font-black text-[#302052]">{item.count}</span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+                        <label className="grid gap-1 text-xs font-bold text-[#51436D]">
+                            Tìm sản phẩm
+                            <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)}
+                                placeholder="Nhập tên hoặc mô tả sản phẩm…"
+                                className="rounded-xl border border-[#DED4EC] px-4 py-3 text-sm font-normal outline-none focus:border-[#60468E]" />
+                        </label>
+                        <label className="grid gap-1 text-xs font-bold text-[#51436D]">
+                            Lọc trạng thái
+                            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}
+                                className="min-w-40 rounded-xl border border-[#DED4EC] bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#60468E]">
+                                <option value="all">Tất cả trạng thái</option>
+                                <option value="draft">Bản nháp</option>
+                                <option value="pending_review">Chờ duyệt</option>
+                                <option value="rejected">Cần chỉnh sửa</option>
+                                <option value="approved">Đã duyệt</option>
+                            </select>
+                        </label>
+                    </div>
                     {isLoading && (
                         <p className="mt-4 text-sm text-[#625D70]" aria-live="polite">
                             Đang tải sản phẩm…
@@ -425,13 +492,16 @@ export default function SellerProductsPage() {
                         </div>
                     )}
                     {!isLoading && !loadError && products.length === 0 && (
-                        <p className="mt-4 text-sm text-[#625D70]">
-                            Chưa có sản phẩm nào trong gian hàng.
+                        <p className="mt-4 text-sm text-[#625D70]">Chưa có sản phẩm nào trong gian hàng.</p>
+                    )}
+                    {!loadError && products.length > 0 && filteredProducts.length === 0 && (
+                        <p className="mt-4 rounded-xl bg-[#FCFAFE] p-4 text-sm text-[#625D70]">
+                            Không tìm thấy sản phẩm phù hợp. Anh có thể đổi từ khóa hoặc trạng thái lọc.
                         </p>
                     )}
-                    {!loadError && products.length > 0 && (
+                    {!loadError && filteredProducts.length > 0 && (
                         <ul className="mt-4 divide-y divide-[#EEE8F6]">
-                            {products.map((product) => (
+                            {filteredProducts.map((product) => (
                                 <li
                                     key={product.id}
                                     className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between"
@@ -445,6 +515,9 @@ export default function SellerProductsPage() {
                                                 {product.short_description}
                                             </p>
                                         )}
+                                        <p className="mt-2 text-[11px] text-[#777184]">
+                                            Tạo: {new Date(product.created_at).toLocaleDateString("vi-VN")} · Cập nhật: {new Date(product.updated_at).toLocaleDateString("vi-VN")}
+                                        </p>
                                         <div className="mt-3 rounded-xl border border-[#E5DFED] bg-[#FCFAFE] p-3">
                                             <p className="text-xs font-bold text-[#302052]">Ảnh sản phẩm ({(productImages[product.id] ?? []).length}/5)</p>
                                             {(product.product_status === "draft" || product.product_status === "rejected") && (
