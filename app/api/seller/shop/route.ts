@@ -1,3 +1,4 @@
+
 import { env } from "cloudflare:workers";
 import { getAuthenticatedPrincipal } from "@/lib/auth/authorization";
 import {
@@ -44,19 +45,23 @@ async function readJsonBody(request: Request): Promise<JsonBody | null> {
     try {
         const chunks: Uint8Array[] = [];
         let total = 0;
+
         while (true) {
             const { done, value } = await reader.read();
             if (done) break;
+
             total += value.byteLength;
             if (total > 8192) {
                 await reader.cancel();
                 return null;
             }
+
             chunks.push(value);
         }
 
         const bytes = new Uint8Array(total);
         let offset = 0;
+
         for (const chunk of chunks) {
             bytes.set(chunk, offset);
             offset += chunk.byteLength;
@@ -74,6 +79,7 @@ async function getPrincipal(
 ): Promise<{ userId: string } | { response: Response }> {
     try {
         const principal = await getAuthenticatedPrincipal(env.YEUPI_DB, request);
+
         if (!principal) {
             return {
                 response: jsonResponse({
@@ -83,9 +89,11 @@ async function getPrincipal(
                 }, 401),
             };
         }
+
         return { userId: principal.userId };
     } catch (error) {
         console.error("Seller shop session check failed:", error);
+
         return {
             response: jsonResponse({
                 success: false,
@@ -106,6 +114,7 @@ function mapShopProfileError(error: unknown): Response {
     }
 
     console.error("Seller shop profile operation failed:", error);
+
     return jsonResponse({
         success: false,
         message: "Không thể xử lý hồ sơ gian hàng.",
@@ -136,6 +145,7 @@ export async function GET(request: Request): Promise<Response> {
     try {
         const shop = await getOwnSellerShopProfile(env.YEUPI_DB, auth.userId);
         const contactAddress = await getOwnSellerShopContactAddress(env.YEUPI_DB, auth.userId);
+
         return jsonResponse({
             success: true,
             shop,
@@ -149,6 +159,7 @@ export async function GET(request: Request): Promise<Response> {
 
         try {
             const setup = await getOwnSellerShopSetupContext(env.YEUPI_DB, auth.userId);
+
             if (setup) {
                 return jsonResponse({
                     success: true,
@@ -171,6 +182,7 @@ export async function POST(request: Request): Promise<Response> {
     if ("response" in auth) return auth.response;
 
     const body = await readJsonBody(request);
+
     if (
         !body ||
         typeof body.shopName !== "string" ||
@@ -194,11 +206,14 @@ export async function POST(request: Request): Promise<Response> {
             district: typeof body.district === "string" ? body.district : null,
             ward: typeof body.ward === "string" ? body.ward : null,
             streetAddress: body.streetAddress,
-            shopDescription: typeof body.shopDescription === "string" ? body.shopDescription : null,
+            shopDescription: typeof body.shopDescription === "string"
+                ? body.shopDescription
+                : null,
         });
 
         const shop = await getOwnSellerShopProfile(env.YEUPI_DB, auth.userId);
         const contactAddress = await getOwnSellerShopContactAddress(env.YEUPI_DB, auth.userId);
+
         return jsonResponse({
             success: true,
             shop,
@@ -215,6 +230,7 @@ export async function PATCH(request: Request): Promise<Response> {
     if ("response" in auth) return auth.response;
 
     const body = await readJsonBody(request);
+
     if (
         !body ||
         typeof body.shopName !== "string" ||
@@ -229,6 +245,7 @@ export async function PATCH(request: Request): Promise<Response> {
 
     try {
         const includesContactAddress = hasContactAddressFields(body);
+
         if (
             includesContactAddress &&
             (
@@ -251,24 +268,48 @@ export async function PATCH(request: Request): Promise<Response> {
         // Giữ tương thích với giao diện hiện tại: tên và mô tả vẫn được lưu như trước.
         await updateOwnSellerShopProfile(env.YEUPI_DB, auth.userId, {
             shopName: body.shopName,
-            shopDescription: typeof body.shopDescription === "string" ? body.shopDescription : null,
+            shopDescription: typeof body.shopDescription === "string"
+                ? body.shopDescription
+                : null,
         });
 
         // Client cũ không gửi các trường liên hệ/địa chỉ vẫn hoạt động bình thường.
         if (includesContactAddress) {
+            // Lấy các giá trị ra biến cục bộ để TypeScript kiểm tra kiểu chính xác.
+            const contactName = body.contactName;
+            const contactPhone = body.contactPhone;
+            const province = body.province;
+            const streetAddress = body.streetAddress;
+
+            if (
+                typeof contactName !== "string" ||
+                typeof contactPhone !== "string" ||
+                typeof province !== "string" ||
+                typeof streetAddress !== "string"
+            ) {
+                return jsonResponse({
+                    success: false,
+                    message: "Thông tin liên hệ hoặc địa chỉ gian hàng chưa đầy đủ.",
+                    code: "INVALID_CONTACT_ADDRESS",
+                }, 400);
+            }
+
             await updateOwnSellerShopContactAddress(env.YEUPI_DB, auth.userId, {
-                contactName: body.contactName,
-                contactPhone: body.contactPhone,
-                contactEmail: typeof body.contactEmail === "string" ? body.contactEmail : null,
-                province: body.province,
+                contactName,
+                contactPhone,
+                contactEmail: typeof body.contactEmail === "string"
+                    ? body.contactEmail
+                    : null,
+                province,
                 district: typeof body.district === "string" ? body.district : null,
                 ward: typeof body.ward === "string" ? body.ward : null,
-                streetAddress: body.streetAddress,
+                streetAddress,
             });
         }
 
         const shop = await getOwnSellerShopProfile(env.YEUPI_DB, auth.userId);
         const contactAddress = await getOwnSellerShopContactAddress(env.YEUPI_DB, auth.userId);
+
         return jsonResponse({
             success: true,
             shop,
